@@ -1089,7 +1089,7 @@ document.getElementById("invViewToggle")?.addEventListener("click", () => {
 (function initMapPanZoom() {
   const svg = document.getElementById("polarMap");
   if (!svg) return;
-  const baseBox = { x: 40, y: 15, w: 600, h: 410 };
+  const baseBox = { x: 40, y: 25, w: 600, h: 430 };
   let box = { ...baseBox };
 
   function applyBox() {

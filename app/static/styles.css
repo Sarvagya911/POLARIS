@@ -477,16 +477,17 @@ h3 { font-size: var(--text-lg); }
 /* Map HUD overlays */
 .map-hud {
   position: absolute;
-  left: 20px;
-  bottom: 20px;
-  background: rgba(10,20,40,0.72);
+  left: 16px;
+  bottom: 14px;
+  background: rgba(10,20,40,0.76);
   backdrop-filter: blur(12px);
   border: 1px solid rgba(255,255,255,0.1);
   border-radius: var(--r-card);
-  padding: 10px 14px;
+  padding: 8px 12px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
+  max-width: 320px;
   z-index: var(--z-glass);
 }
 .hud-row {
@@ -633,10 +634,10 @@ h3 { font-size: var(--text-lg); }
 .dispatch-inner {
   flex: 1;
   overflow-y: auto;
-  padding: 12px 14px;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .dispatch-head {
@@ -728,8 +729,8 @@ textarea { resize: vertical; min-height: 48px; }
 .toggle-item {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 8px 10px;
+  gap: 8px;
+  padding: 6px 8px;
   background: rgba(14,28,47,0.03);
   border-radius: 10px;
   border: 1px solid var(--glass-border);
