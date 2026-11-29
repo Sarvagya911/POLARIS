@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>POLARIS — Polar Expedition Logistics & Asset Command</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <!-- Left Navigation & Operator Auth Rail -->
+    <aside class="rail">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <circle cx="14" cy="14" r="11.5" stroke="#38bdf8" stroke-width="1.5" stroke-opacity="0.7" />
+          <circle cx="14" cy="14" r="4.5" stroke="#94a3b8" stroke-width="1" />
+          <path d="M14 2V7M14 21V26M2 14H7M21 14H26" stroke="#38bdf8" stroke-width="1.5" />
+          <circle cx="14" cy="14" r="2" fill="#38bdf8" />
+        </svg>
+        <div>
+          <div class="brand-title">POLARIS</div>
+          <div class="brand-sub">EXPEDITION COMMAND</div>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="Primary Views">
+        <button class="nav-item active" data-view="operations">
+          <span class="nav-code">01</span>
+          <span>Operations &amp; Map</span>
+        </button>
+        <button class="nav-item" data-view="inventory">
+          <span class="nav-code">02</span>
+          <span>Asset Inventory</span>
+          <span id="navLowStockPill" class="pill warn hidden">0</span>
+        </button>
+        <button class="nav-item" data-view="comms">
+          <span class="nav-code">03</span>
+          <span>Agent Comms &amp; SOPs</span>
+        </button>
+        <button class="nav-item" data-view="governance">
+          <span class="nav-code">04</span>
+          <span>Telemetry &amp; Audit</span>
+        </button>
+      </nav>
+
+      <div class="operator-panel">
+        <div class="panel-label">OPERATOR SESSION (RBAC)</div>
+        <select id="rolePreset" aria-label="Select Operator Role">
+          <option value="commander:polaris-cmd-2026">Commander · Full Access</option>
+          <option value="logistics:polaris-log-2026">Logistics Officer · Inventory</option>
+          <option value="researcher:polaris-res-2026">Field Researcher · SAR</option>
+          <option value="auditor:polaris-aud-2026">Compliance Auditor · Read</option>
+        </select>
+        <button id="loginBtn" class="btn btn-primary full-width">Authenticate Session</button>
+        <div id="authStatusCard" class="auth-status">
+          <div class="status-line">
+            <span class="dot muted" id="authDot"></span>
+            <span id="authName" class="mono">UNAUTHENTICATED</span>
+          </div>
+          <div id="authRole" class="auth-role">Sign in to dispatch or inspect live state</div>
+          <div id="permChips" class="perm-chips"></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Shell -->
+    <div class="workspace">
+      <!-- Top Telemetry Bar -->
+      <header class="telemetry-bar">
+        <div class="bar-group">
+          <div class="metric-chip">
+            <span class="dot" id="wsDot"></span>
+            <span id="wsState" class="mono">STREAM CONNECTING</span>
+          </div>
+          <div class="metric-chip">
+            <span class="chip-lbl">ENGINE</span>
+            <span id="engineBadge" class="mono">INITIALIZING...</span>
+          </div>
+        </div>
+        <div class="bar-group">
+          <div class="kpi-inline"><span class="chip-lbl">STATIONS</span><span id="kpiStations" class="mono">6</span></div>
+          <div class="kpi-inline"><span class="chip-lbl">LOW STOCK</span><span id="kpiLowStock" class="mono warn-txt">—</span></div>
+          <div class="kpi-inline"><span class="chip-lbl">INCIDENTS</span><span id="kpiIncidents" class="mono">—</span></div>
+          <div class="kpi-inline"><span class="chip-lbl">MISSIONS</span><span id="kpiMissions" class="mono">0</span></div>
+        </div>
+      </header>
+
+      <!-- VIEW 1: OPERATIONS & POLAR MAP -->
+      <section id="view-operations" class="view active">
+        <div class="ops-top-grid">
+          <!-- Interactive South Polar Geospatial Map -->
+          <div class="surface map-card">
+            <div class="surface-head">
+              <div>
+                <h2>South Polar Operations Network</h2>
+                <span class="meta-text">Azimuthal South Polar projection · Click any node to assign Origin / Destination</span>
+              </div>
+              <div class="map-legend">
+                <span><i class="swatch nominal"></i>Operational</span>
+                <span><i class="swatch caution"></i>Weather Caution</span>
+                <span><i class="swatch active-route"></i>Active Corridor</span>
+              </div>
+            </div>
+            <div class="map-wrap">
+              <svg id="polarMap" viewBox="0 0 680 430" role="img" aria-label="Antarctic Logistics Corridor Map"></svg>
+              <div id="mapHud" class="map-hud">
+                <div class="hud-row"><span class="chip-lbl">SELECTED</span> <span id="hudSelected" class="mono">STN-BHARATI → STN-DEPOT7</span></div>
+                <div class="hud-row"><span class="chip-lbl">ROUTE</span> <span id="hudRoute" class="mono">Awaiting dispatch</span></div>
+                <div class="hud-row"><span class="chip-lbl">WEATHER</span> <span id="hudWeather" class="mono">—</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Mission Dispatch Console -->
+          <div class="surface dispatch-card">
+            <div class="surface-head">
+              <h2>Mission &amp; Emergency Dispatch</h2>
+              <span class="mono chip-lbl">ASYNC · 4 LLM PASSES</span>
+            </div>
+
+            <div class="preset-row" aria-label="Quick Scenarios">
+              <button type="button" class="preset-btn" data-preset="resupply">Fuel &amp; Med Resupply</button>
+              <button type="button" class="preset-btn" data-preset="whiteout">Whiteout SAR</button>
+              <button type="button" class="preset-btn" data-preset="vessel">Icebreaker Relay</button>
+              <button type="button" class="preset-btn danger" data-preset="injection">Test Injection Guard</button>
+            </div>
+
+            <form id="missionForm" class="dispatch-form">
+              <label class="field">
+                <span>Operational Objective</span>
+                <textarea id="objective" rows="3" placeholder="Describe expedition logistics or emergency task..."></textarea>
+              </label>
+
+              <div class="field-row">
+                <label class="field">
+                  <span>Origin Hub</span>
+                  <select id="originStation">
+                    <option value="STN-BHARATI">STN-BHARATI · Bharati</option>
+                    <option value="STN-MCMURDO">STN-MCMURDO · McMurdo</option>
+                    <option value="VSL-POLARSTAR">VSL-POLARSTAR · Polar Star</option>
+                    <option value="STN-MAITRI">STN-MAITRI · Maitri</option>
+                    <option value="STN-ROTHERA">STN-ROTHERA · Rothera</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Destination Node</span>
+                  <select id="destStation">
+                    <option value="STN-DEPOT7">STN-DEPOT7 · Depot 7</option>
+                    <option value="STN-MAITRI">STN-MAITRI · Maitri</option>
+                    <option value="STN-BHARATI">STN-BHARATI · Bharati</option>
+                    <option value="STN-ROTHERA">STN-ROTHERA · Rothera</option>
+                    <option value="STN-MCMURDO">STN-MCMURDO · McMurdo</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="field-row">
+                <label class="field">
+                  <span>Cargo SKU</span>
+                  <select id="requiredSku">
+                    <option value="">None (Route Recon Only)</option>
+                    <option value="FUEL-JET-A1">FUEL-JET-A1 · Jet-A1 Fuel</option>
+                    <option value="MED-TRAUMA-KIT">MED-TRAUMA-KIT · Trauma Kits</option>
+                    <option value="RAT-HIGHCAL">RAT-HIGHCAL · Polar Rations</option>
+                    <option value="SAT-COMMS-RIG">SAT-COMMS-RIG · Comms Relay</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Quantity</span>
+                  <input id="requiredQty" type="number" min="0" value="0" />
+                </label>
+              </div>
+
+              <div class="check-stack">
+                <label class="check-item">
+                  <input type="checkbox" id="executeTransfer" />
+                  <span>Commit inventory transfer in shared state <em class="mono">(inventory:write)</em></span>
+                </label>
+                <label class="check-item">
+                  <input type="checkbox" id="isEmergency" />
+                  <span>Declare active SAR / emergency dispatch <em class="mono">(emergency:dispatch)</em></span>
+                </label>
+              </div>
+
+              <div id="dispatchError" class="inline-alert hidden"></div>
+
+              <button id="launchBtn" type="submit" class="btn btn-accent full-width">
+                Execute Multi-Agent Pipeline
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <!-- Multi-Agent Reasoning Pipeline -->
+        <div class="agent-grid">
+          <article class="surface agent-card" id="card-ExpeditionPlanner">
+            <div class="agent-head">
+              <div>
+                <div class="agent-name">ExpeditionPlanner</div>
+                <div class="agent-role">Geospatial Routing &amp; Weather</div>
+              </div>
+              <span class="status-pill" id="status-ExpeditionPlanner">STANDBY</span>
+            </div>
+            <p class="agent-body" id="body-ExpeditionPlanner">Computes multi-leg polar corridors via NetworkX, queries weather telemetry, and evaluates SOP fuel/helipad constraints.</p>
+            <div class="agent-foot mono" id="meta-ExpeditionPlanner">Tools: compute_optimal_route · fetch_polar_weather · rag_retrieve</div>
+          </article>
+
+          <article class="surface agent-card" id="card-InventoryAgent">
+            <div class="agent-head">
+              <div>
+                <div class="agent-name">InventoryAgent</div>
+                <div class="agent-role">Cargo, Fuel &amp; Cold-Chain</div>
+              </div>
+              <span class="status-pill" id="status-InventoryAgent">STANDBY</span>
+            </div>
+            <p class="agent-body" id="body-InventoryAgent">Audits destination stock against minimum thresholds, identifies surplus network hubs, and executes authorized transfers.</p>
+            <div class="agent-foot mono" id="meta-InventoryAgent">Tools: inspect_station_inventory · find_surplus_source · execute_stock_transfer</div>
+          </article>
+
+          <article class="surface agent-card" id="card-EmergencyCoordinator">
+            <div class="agent-head">
+              <div>
+                <div class="agent-name">EmergencyCoordinator</div>
+                <div class="agent-role">Hazard Triage &amp; SAR Dispatch</div>
+              </div>
+              <span class="status-pill" id="status-EmergencyCoordinator">STANDBY</span>
+            </div>
+            <p class="agent-body" id="body-EmergencyCoordinator">Synthesizes peer agent findings with severe weather risk, stages 72h reserves, and logs medevac/SAR dispatch orders.</p>
+            <div class="agent-foot mono" id="meta-EmergencyCoordinator">Tools: triage_and_log_emergency · rag_retrieve</div>
+          </article>
+        </div>
+
+        <!-- Commander Final Briefing & Grounding Verdict -->
+        <div id="briefingBar" class="surface briefing-bar hidden">
+          <div class="briefing-head">
+            <div class="briefing-title-group">
+              <span class="mono chip-lbl" id="briefingId">EXP-000000</span>
+              <h3>Commander Operational Order</h3>
+            </div>
+            <div class="briefing-badges">
+              <span id="validationBadge" class="status-pill ok">GROUNDED</span>
+              <span id="briefingMeta" class="mono meta-text"></span>
+            </div>
+          </div>
+          <p id="summaryText" class="briefing-text"></p>
+          <div id="citationsList" class="citations-row"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: ASSET INVENTORY -->
+      <section id="view-inventory" class="view">
+        <div class="surface">
+          <div class="surface-head">
+            <div>
+              <h2>Network Asset &amp; Cargo Inventory</h2>
+              <span class="meta-text">Live SQLite shared expedition state across all Antarctic stations &amp; vessels</span>
+            </div>
+            <div class="bar-group">
+              <select id="invStationFilter" aria-label="Filter by Station">
+                <option value="">All Stations</option>
+              </select>
+              <button id="refreshInvBtn" class="btn">Refresh</button>
+            </div>
+          </div>
+          <div id="lowStockBanner" class="inline-alert warn hidden"></div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Station</th>
+                  <th>SKU</th>
+                  <th>Asset Description</th>
+                  <th>Category</th>
+                  <th>Stock Level vs Threshold</th>
+                  <th>Quantity</th>
+                </tr>
+              </thead>
+              <tbody id="inventoryBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="surface" style="margin-top: 1rem;">
+          <div class="surface-head">
+            <h2>Active Incidents &amp; Recent Expeditions</h2>
+          </div>
+          <div class="two-col">
+            <div>
+              <h4 class="subhead">SAR &amp; Weather Incidents</h4>
+              <div id="incidentsList" class="log-list"></div>
+            </div>
+            <div>
+              <h4 class="subhead">Expedition Dispatch History</h4>
+              <div id="expeditionsList" class="log-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: AGENT COMMS & SOP RAG -->
+      <section id="view-comms" class="view">
+        <div class="two-col">
+          <div class="surface">
+            <div class="surface-head">
+              <h2>Inter-Agent Collaboration Stream</h2>
+              <span class="mono chip-lbl">LIVE WEBSOCKET + TRANSCRIPT</span>
+            </div>
+            <div id="agentFeed" class="log-list tall"></div>
+          </div>
+
+          <div class="surface">
+            <div class="surface-head">
+              <h2>Polar Operations SOP Knowledge Base (RAG)</h2>
+            </div>
+            <form id="ragForm" class="rag-search-bar">
+              <input id="ragQuery" type="text" placeholder="Search SOPs (e.g., whiteout, Jet-A1 reserve, cold chain)..." />
+              <button type="submit" class="btn btn-primary">Retrieve</button>
+            </form>
+            <div id="ragResults" class="log-list tall"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: TELEMETRY & GOVERNANCE -->
+      <section id="view-governance" class="view">
+        <div id="telemetryGrid" class="kpi-cards"></div>
+        <div class="two-col" style="margin-top: 1rem;">
+          <div class="surface">
+            <div class="surface-head">
+              <h2>Recent Execution Spans</h2>
+              <button id="refreshGovBtn" class="btn">Refresh</button>
+            </div>
+            <div id="spansList" class="log-list tall"></div>
+          </div>
+          <div class="surface">
+            <div class="surface-head">
+              <h2>Immutable Security &amp; State Audit Trail</h2>
+            </div>
+            <div id="auditList" class="log-list tall"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

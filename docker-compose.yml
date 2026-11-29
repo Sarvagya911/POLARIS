@@ -1,0 +1,16 @@
+services:
+  polaris:
+    build: .
+    container_name: polaris-mission-control
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - polaris_data:/app/data
+    environment:
+      - POLARIS_DB_PATH=/app/data/polaris_state.db
+    restart: unless-stopped
+
+volumes:
+  polaris_data:

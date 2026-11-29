@@ -1,0 +1,37 @@
+"""Pydantic v2 API request and response schemas for POLARIS."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(..., examples=["commander"])
+    password: str = Field(..., examples=["polaris-cmd-2026"])
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    username: str
+    full_name: str
+    role: str
+    permissions: list[str] = Field(default_factory=list)
+
+
+class MissionRequest(BaseModel):
+    objective: str = Field(..., min_length=3, max_length=1000)
+    origin_station: str = Field(default="STN-BHARATI")
+    destination_station: str = Field(default="STN-DEPOT7")
+    required_sku: str | None = Field(default=None)
+    required_qty: int = Field(default=0, ge=0)
+    execute_transfer: bool = Field(default=False)
+    is_emergency: bool = Field(default=False)
+    incident_type: str = Field(default="LOGISTICS_RESUPPLY")
+
+
+class TransferRequest(BaseModel):
+    from_station: str
+    to_station: str
+    sku: str
+    quantity: int = Field(..., gt=0)
