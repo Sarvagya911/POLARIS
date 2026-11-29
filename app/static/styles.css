@@ -89,7 +89,7 @@ body {
   color: var(--ink);
   line-height: 1.55;
   min-height: 100dvh;
-  overflow-x: hidden;
+  overflow-x: clip;
   font-feature-settings: "tnum" 1; /* tabular numbers everywhere */
 }
 
@@ -444,11 +444,10 @@ h3 { font-size: var(--text-lg); }
 /* Full-bleed map hero */
 .map-hero {
   flex: 1;
+  min-height: 0;
   position: relative;
   background: var(--indigo);
   overflow: hidden;
-  min-height: 60dvh;
-  max-height: 70dvh;
 }
 
 /* Aurora canvas behind map */
@@ -1023,11 +1022,17 @@ textarea { resize: vertical; min-height: 48px; }
   box-shadow: 0 -8px 48px rgba(14,28,47,0.2);
   z-index: var(--z-sheet);
   transform: translateY(100%);
-  transition: transform 0.45s var(--ease);
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 0.45s var(--ease), visibility 0.45s;
   max-height: 60dvh;
   overflow-y: auto;
 }
-.briefing-sheet.open { transform: translateY(0); }
+.briefing-sheet.open {
+  transform: translateY(0);
+  visibility: visible;
+  pointer-events: auto;
+}
 
 .briefing-inner {
   padding: 24px 32px 32px;
