@@ -286,6 +286,42 @@ function friendlyName(id) {
   return STATION_NAMES[id] || id;
 }
 
+const SKU_NAMES = {
+  "FUEL-JET-A1":    "Aviation Fuel (Jet-A1)",
+  "MED-TRAUMA-KIT": "Medical Trauma Kits",
+  "RAT-HIGHCAL":    "Polar Food Rations",
+  "SAT-COMMS-RIG":  "Satellite Comms Rig",
+};
+function friendlySku(sku) {
+  return SKU_NAMES[sku] || sku;
+}
+
+function buildHumanSummary(res, payload) {
+  const path = (res.route?.waypoints || []).map(friendlyName).join(" → ");
+  const dist = res.route?.total_distance_km ? `${res.route.total_distance_km} km` : "unknown distance";
+  const fuel = res.route?.estimated_fuel_liters ? `${res.route.estimated_fuel_liters} L fuel` : "";
+  const wx = res.weather || {};
+  const wxCond = wx.flight_condition === "SEVERE_WHITEOUT"
+    ? "Severe storm / whiteout"
+    : wx.flight_condition === "CAUTION"
+    ? "Windy / caution"
+    : "Clear";
+  const wxPart = `Weather at ${friendlyName(payload.destination_station)}: ${wxCond} (${wx.temperature_c ?? "?"}°C, ${wx.wind_kmh ?? "?"} km/h wind).`;
+
+  const prop = res.inventory?.transfer_proposal;
+  const supplyPart = prop
+    ? `Supplies: Ready to move ${prop.quantity} ${friendlySku(prop.sku)} from ${friendlyName(prop.from_station)} to ${friendlyName(prop.to_station)} once you approve.`
+    : `Supplies: Checked stock at ${friendlyName(payload.destination_station)} — no transfer needed.`;
+
+  const safetyPart = res.safety_verdict === "BLOCKED"
+    ? `Safety check: Blocked — ${(res.safety_reasons || []).join(" ") || "unsafe conditions."}`
+    : res.safety_verdict === "NEEDS_REVISION"
+    ? `Safety check: Revised route to avoid severe weather.`
+    : `Safety check: Passed — all route, fuel, and stock checks are safe.`;
+
+  return `Path: ${path} (${dist}${fuel ? `, ${fuel}` : ""}). ${wxPart} ${supplyPart} ${safetyPart}`;
+}
+
 function updateSelectionHud() {
   const orig = document.getElementById("originStation").value;
   const dest = document.getElementById("destStation").value;
@@ -792,8 +828,10 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
     sheet.classList.add("open");
     sheet.setAttribute("aria-hidden", "false");
 
-    document.getElementById("briefingId").textContent   = `${res.mission_id} · ${res.status}`;
-    document.getElementById("summaryText").textContent  = res.summary;
+    document.getElementById("briefingId").textContent   = `${res.mission_id} · ${res.status === "AWAITING_APPROVAL" ? "Waiting for your approval" : res.status}`;
+    document.getElementById("summaryText").textContent  = buildHumanSummary(res, payload);
+    const techEl = document.getElementById("techDetailsText");
+    if (techEl) techEl.textContent = res.summary;
 
     const vBadge = document.getElementById("validationBadge");
     if (res.safety_verdict === "BLOCKED" || res.status === "BLOCKED") {
@@ -942,6 +980,7 @@ document.querySelectorAll(".preset-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     const p = PRESETS[btn.dataset.preset];
     if (!p) return;
+    document.getElementById("surplusHint")?.classList.add("hidden");
     document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     document.getElementById("objective").value         = p.objective;
@@ -1170,15 +1209,45 @@ function renderInventoryTable(inventory, lowStock) {
 
     tilesGrid.querySelectorAll(".req-transfer-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        document.getElementById("destStation").value = btn.dataset.dest;
-        document.getElementById("requiredSku").value = btn.dataset.sku;
-        document.getElementById("requiredQty").value = btn.dataset.qty;
+        const dest = btn.dataset.dest;
+        const sku  = btn.dataset.sku;
+        const qty  = Number(btn.dataset.qty || 1);
+
+        // Automatically detect the station with the most abundant surplus of this SKU
+        const allItems = window._cachedInventory || [];
+        const candidates = allItems
+          .filter((i) => i.sku === sku && i.station_id !== dest)
+          .map((i) => ({ ...i, surplus: Number(i.quantity) - Number(i.min_threshold) }))
+          .sort((a, b) => b.surplus - a.surplus);
+        const bestSource = candidates.find((c) => c.surplus >= qty) || candidates[0];
+
+        if (bestSource) {
+          document.getElementById("originStation").value = bestSource.station_id;
+        }
+        document.getElementById("destStation").value = dest;
+        document.getElementById("requiredSku").value = sku;
+        document.getElementById("requiredQty").value = qty;
         document.getElementById("executeTransfer").checked = true;
-        document.getElementById("objective").value = `Replenish ${btn.dataset.qty} ${btn.dataset.sku} to ${btn.dataset.dest} above minimum reserve.`;
+
+        const fromName = friendlyName(document.getElementById("originStation").value);
+        const toName   = friendlyName(dest);
+        const itemName = friendlySku(sku);
+        document.getElementById("objective").value = `Send ${qty} ${itemName} from ${fromName} to ${toName}.`;
+
+        const hintEl = document.getElementById("surplusHint");
+        if (hintEl) {
+          if (bestSource) {
+            hintEl.textContent = `Auto-selected ${friendlyName(bestSource.station_id)} — has ${bestSource.quantity} ${bestSource.unit} (${Math.max(0, bestSource.surplus)} spare above reserve).`;
+          } else {
+            hintEl.textContent = `No spare stock found at other bases for ${itemName}.`;
+          }
+          hintEl.classList.remove("hidden");
+        }
+
         switchView("operations");
         updateSelectionHud();
         renderPolarMap();
-        showToast(`Pre-filled transfer to ${btn.dataset.dest}`, "info");
+        showToast(`Ready to send ${qty} ${itemName} from ${fromName} to ${toName}`, "info");
       });
     });
   }

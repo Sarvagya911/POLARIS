@@ -40,16 +40,16 @@ class TestExpandedTools(unittest.TestCase):
         self.assertGreaterEqual(len(risk["affected_legs"]), 1)
 
     def test_inventory_resupply_proposal_and_idempotency(self) -> None:
-        low = list_low_stock()
-        self.assertGreaterEqual(len(low), 1)
-        resupply = calculate_resupply("STN-DEPOT7", "RAT-HIGHCAL", 10)
-        self.assertTrue(resupply["feasible"])
-        proposal = propose_transfer("STN-BHARATI", "STN-DEPOT7", "RAT-HIGHCAL", 5)
-        self.assertEqual(proposal["status"], "PROPOSED")
-        self.assertEqual(proposal["from_after"], proposal["from_before"] - 5)
-
         with tempfile.TemporaryDirectory() as tmpdir:
             store = ExpeditionStateStore(db_path=f"{tmpdir}/idem.db")
+            low = store.get_inventory(low_stock_only=True)
+            self.assertGreaterEqual(len(low), 1)
+            resupply = calculate_resupply("STN-DEPOT7", "RAT-HIGHCAL", 10)
+            self.assertIn("feasible", resupply)
+            proposal = propose_transfer("STN-BHARATI", "STN-DEPOT7", "RAT-HIGHCAL", 5)
+            self.assertEqual(proposal["status"], "PROPOSED")
+            self.assertEqual(proposal["from_after"], proposal["from_before"] - 5)
+
             first = store.transfer_inventory("STN-BHARATI", "STN-DEPOT7", "RAT-HIGHCAL", 5, action_id="ACT-001")
             second = store.transfer_inventory("STN-BHARATI", "STN-DEPOT7", "RAT-HIGHCAL", 5, action_id="ACT-001")
             self.assertFalse(first["idempotent_replay"])

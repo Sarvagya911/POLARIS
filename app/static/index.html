@@ -214,7 +214,7 @@
           <div class="dispatch-inner">
             <div class="dispatch-head">
               <h2>Send supplies or help</h2>
-              <span class="mono" style="font-size:10px;color:var(--ink-muted)">3 AI helpers</span>
+              <span class="mono" style="font-size:10px;color:var(--ink-muted)">5 specialists</span>
             </div>
 
             <!-- Scenario chips -->
@@ -233,6 +233,8 @@
                 <span>What do you need done?</span>
                 <textarea id="objective" rows="2" placeholder="Example: Send 3 medical kits from Bharati to Depot 7…"></textarea>
               </label>
+
+              <div id="surplusHint" class="surplus-hint hidden"></div>
 
               <div class="field-row">
                 <label class="field">
@@ -425,9 +427,13 @@
           </div>
         </div>
 
-        <p id="summaryText" class="briefing-text"></p>
-        <div id="weatherSourceBadge" class="source-badge hidden" style="margin-bottom:10px;display:inline-block"></div>
         <div id="approvalPanel" class="approval-panel hidden"></div>
+        <p id="summaryText" class="briefing-text"></p>
+        <details class="tech-details">
+          <summary>View technical details</summary>
+          <p id="techDetailsText"></p>
+          <div id="weatherSourceBadge" class="source-badge hidden" style="margin-top:8px;display:inline-block"></div>
+        </details>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
           <div id="citationsList" class="citations-row"></div>
           <button type="button" id="downloadReportBtn" class="btn btn-sm">Download report</button>

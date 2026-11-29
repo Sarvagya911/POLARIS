@@ -947,14 +947,50 @@ textarea { resize: vertical; min-height: 48px; }
   font-size: 10px;
   padding: 2px 7px;
   border-radius: 999px;
+  background: rgba(16,185,129,0.14);
+  color: #047857;
+}
+[data-theme="dark"] .source-badge {
   background: rgba(46,232,192,0.14);
-  color: var(--teal-dim);
+  color: var(--teal);
 }
 .source-badge.fallback {
   background: rgba(251,191,36,0.16);
   color: #b45309;
 }
 [data-theme="dark"] .source-badge.fallback { color: #fbbf24; }
+.surplus-hint {
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(16,185,129,0.12);
+  color: #065f46;
+  border: 1px solid rgba(16,185,129,0.28);
+}
+[data-theme="dark"] .surplus-hint {
+  background: rgba(46,232,192,0.1);
+  color: var(--teal);
+  border-color: rgba(46,232,192,0.25);
+}
+.tech-details {
+  margin-top: 8px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.tech-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink-mid);
+  user-select: none;
+}
+.tech-details p {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
 
 .node-name {
   font-size: 12px;
@@ -979,9 +1015,12 @@ textarea { resize: vertical; min-height: 48px; }
   color: rgba(216,234,248,0.4);
   flex-shrink: 0;
 }
-.status-pill.ok        { background: rgba(44,232,192,0.15); color: var(--teal); }
-.status-pill.reasoning { background: rgba(44,232,192,0.08); color: var(--teal); animation: pulse-pill 1.4s ease-in-out infinite; }
-.status-pill.warn      { background: rgba(240,112,88,0.15); color: var(--coral); }
+.status-pill.ok        { background: rgba(16,185,129,0.16); color: #047857; }
+.status-pill.reasoning { background: rgba(14,165,233,0.14); color: #0369a1; animation: pulse-pill 1.4s ease-in-out infinite; }
+.status-pill.warn      { background: rgba(240,112,88,0.18); color: #b91c1c; }
+[data-theme="dark"] .status-pill.ok        { background: rgba(44,232,192,0.15); color: var(--teal); }
+[data-theme="dark"] .status-pill.reasoning { background: rgba(44,232,192,0.08); color: var(--teal); }
+[data-theme="dark"] .status-pill.warn      { background: rgba(240,112,88,0.18); color: var(--coral); }
 
 @keyframes pulse-pill {
   0%, 100% { opacity: 1; }
@@ -1025,7 +1064,7 @@ textarea { resize: vertical; min-height: 48px; }
   visibility: hidden;
   pointer-events: none;
   transition: transform 0.45s var(--ease), visibility 0.45s;
-  max-height: 60dvh;
+  max-height: 74dvh;
   overflow-y: auto;
 }
 .briefing-sheet.open {
