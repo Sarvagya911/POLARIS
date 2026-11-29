@@ -274,11 +274,25 @@ function projectPolar(lat, lon) {
   };
 }
 
+const STATION_NAMES = {
+  "STN-BHARATI":   "Bharati Station",
+  "STN-MAITRI":    "Maitri Station",
+  "STN-MCMURDO":   "McMurdo Hub",
+  "STN-ROTHERA":   "Rothera Base",
+  "STN-DEPOT7":    "Depot 7",
+  "VSL-POLARSTAR": "Polar Star Ship",
+};
+function friendlyName(id) {
+  return STATION_NAMES[id] || id;
+}
+
 function updateSelectionHud() {
   const orig = document.getElementById("originStation").value;
   const dest = document.getElementById("destStation").value;
-  const hint = clickMode === "origin" ? "Click origin station on map" : "Now click destination station";
-  document.getElementById("hudSelected").textContent = `${orig} → ${dest}`;
+  const hint = clickMode === "origin"
+    ? "Step 1: Click where to start on the map"
+    : "Step 2: Now click where to go";
+  document.getElementById("hudSelected").textContent = `${friendlyName(orig)} → ${friendlyName(dest)}`;
   document.getElementById("mapClickHint").textContent = hint;
 }
 
@@ -457,7 +471,7 @@ function renderPolarMap() {
         stroke-width="1.5" stroke-opacity="0.5" class="route-flow"/>`;
     }
 
-    const tag = isOrig ? " [ORIG]" : isDest ? " [DEST]" : "";
+    const tag = isOrig ? " (Start)" : isDest ? " (End)" : "";
     const isDepot = s.id.includes("DEPOT");
     const markerShape = isVessel
       ? `<polygon points="${p.x},${p.y - 6.5} ${p.x + 6.5},${p.y} ${p.x},${p.y + 6.5} ${p.x - 6.5},${p.y}" fill="${color}" stroke="rgba(10,20,40,0.75)" stroke-width="1.5" filter="url(#glow-sm)"/>`
@@ -471,10 +485,10 @@ function renderPolarMap() {
       ${rings}
       <line x1="${p.x}" y1="${p.y}" x2="${lx}" y2="${ly - 2}" stroke="#2d4057" stroke-width="0.8" opacity="0.6"/>
       ${markerShape}
-      <text x="${lx}" y="${ly}" text-anchor="${lbl.anchor}" fill="rgba(216,234,248,0.9)"
-        font-size="10.5" font-weight="600" font-family="Plus Jakarta Sans, sans-serif">${esc(s.id)}${tag}</text>
+      <text x="${lx}" y="${ly}" text-anchor="${lbl.anchor}" fill="rgba(216,234,248,0.94)"
+        font-size="10.5" font-weight="600" font-family="Plus Jakarta Sans, sans-serif">${esc(friendlyName(s.id))}${tag}</text>
       <text x="${lx}" y="${ly + 11}" text-anchor="${lbl.anchor}" fill="rgba(216,234,248,0.45)"
-        font-size="9" font-family="Plus Jakarta Sans, sans-serif">${esc(s.name)}</text>
+        font-size="8.5" font-family="JetBrains Mono, monospace">${esc(s.id)}</text>
     </g>`;
   });
 
@@ -594,16 +608,16 @@ function setAgentCardState(agentName, status, text, meta) {
 
   if (upper === "REASONING") {
     pill.classList.add("reasoning");
-    pill.textContent = "Reasoning…";
+    pill.textContent = "Checking…";
     ringEl?.classList.add("reasoning");
     ringEl?.classList.remove("done");
   } else if (upper === "DONE" || upper === "VERIFIED") {
     pill.classList.add("ok");
-    pill.textContent = "Verified ✓";
+    pill.textContent = "Done ✓";
     ringEl?.classList.remove("reasoning");
     ringEl?.classList.add("done");
   } else {
-    pill.textContent = status;
+    pill.textContent = status === "Standby" ? "Ready" : status;
     ringEl?.classList.remove("reasoning", "done");
   }
 
@@ -710,7 +724,7 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
 
   const btn = document.getElementById("launchBtn");
   btn.disabled    = true;
-  btn.textContent = "Coordinating agents…";
+  btn.textContent = "Planning trip…";
 
   // Dim the UI for mission launch moment
   const dim = document.getElementById("missionDim");
@@ -718,7 +732,7 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
 
   // Set all agents to reasoning
   ["ExpeditionPlanner", "InventoryAgent", "EmergencyCoordinator"].forEach((a) =>
-    setAgentCardState(a, "Reasoning", "Running tools and LLM reasoning…")
+    setAgentCardState(a, "Reasoning", "Checking routes, stock, and safety…")
   );
 
   const payload = {
@@ -743,7 +757,7 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
         ag.name,
         "Verified",
         ag.reasoning,
-        `${ag.provider} · ${ag.model} · ${ag.duration_ms} ms · ${ag.tokens} tok · [${ag.tools_used.join(", ")}]`
+        `Completed in ${(ag.duration_ms / 1000).toFixed(1)}s · click to expand`
       );
     });
 
@@ -752,9 +766,9 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
     renderPolarMap();
 
     document.getElementById("hudRoute").textContent =
-      `${activeRouteWaypoints.join(" → ")} (${res.route.total_distance_km} km · ${res.route.estimated_fuel_liters} L Jet-A1)`;
+      `${activeRouteWaypoints.map(friendlyName).join(" → ")} (${res.route.total_distance_km} km · ${res.route.estimated_fuel_liters} L fuel)`;
     document.getElementById("hudWeather").textContent =
-      `${res.weather.flight_condition} · ${res.weather.temperature_c}°C · ${res.weather.wind_kmh} km/h (${res.weather.source})`;
+      `${res.weather.flight_condition} · ${res.weather.temperature_c}°C · ${res.weather.wind_kmh} km/h wind`;
     window._stationWeather = window._stationWeather || {};
     window._stationWeather[payload.destination_station] = res.weather;
     document.getElementById("reopenBriefingBtn")?.classList.remove("hidden");
@@ -768,11 +782,11 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
     document.getElementById("summaryText").textContent  = res.summary;
 
     const vBadge = document.getElementById("validationBadge");
-    vBadge.textContent  = res.validation.is_grounded ? "Grounded & verified" : "Validation warning";
+    vBadge.textContent  = res.validation.is_grounded ? "Verified safe" : "Needs review";
     vBadge.className    = res.validation.is_grounded ? "status-pill ok" : "status-pill warn";
 
     document.getElementById("briefingMeta").textContent =
-      `${res.llm_calls_count} LLM passes · ${res.total_tokens} tok · ${res.duration_ms} ms`;
+      `Planned in ${(res.duration_ms / 1000).toFixed(1)}s`;
 
     document.getElementById("citationsList").innerHTML = (res.citations || [])
       .map((c) => `<span class="citation-chip" title="Open in SOP knowledge base">${esc(c)}</span>`)
@@ -790,7 +804,7 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
 
     // Fill stat row
     document.getElementById("statRoute").textContent =
-      activeRouteWaypoints.length ? activeRouteWaypoints.join(" → ") : "—";
+      activeRouteWaypoints.length ? activeRouteWaypoints.map(friendlyName).join(" → ") : "—";
     document.getElementById("statDist").textContent =
       res.route.total_distance_km ? `${res.route.total_distance_km} km` : "—";
     document.getElementById("statFuel").textContent =
@@ -798,7 +812,7 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
     document.getElementById("statWeather").textContent =
       res.weather.flight_condition || "—";
 
-    showToast("Mission coordinated — see briefing below", "success");
+    showToast("Mission plan ready — see details below", "success");
     await refreshAllState();
   } catch (err) {
     dim.classList.remove("active");
@@ -811,7 +825,7 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
     showToast(err.message, "error");
   } finally {
     btn.disabled    = false;
-    btn.textContent = "Send help to station";
+    btn.textContent = "Plan & send now";
   }
 });
 
@@ -927,12 +941,12 @@ async function refreshAllState() {
       : "M0,20 L140,20";
 
     const telItems = [
-      { label: "Missions executed",    val: tel.total_missions,            delta: "total dispatched", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><rect x="0" y="18" width="18" height="12" rx="3" fill="var(--teal)" opacity=".35"/><rect x="24" y="12" width="18" height="18" rx="3" fill="var(--teal)" opacity=".55"/><rect x="48" y="6" width="18" height="24" rx="3" fill="var(--teal)" opacity=".85"/></svg>` },
-      { label: "Tool & LLM calls",     val: tel.total_tool_calls,          delta: "agent invocations", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><path d="M0,24 Q35,8 70,18 T140,6" fill="none" stroke="var(--violet)" stroke-width="2"/></svg>` },
-      { label: "Avg mission latency",  val: `${tel.avg_mission_latency_ms} ms`, delta: "recent span trend", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><path d="${sparkPath}" fill="none" stroke="var(--teal)" stroke-width="2" stroke-linecap="round"/></svg>` },
-      { label: "Estimated tokens",     val: tel.total_tokens_estimated,    delta: "across all passes", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><rect x="0" y="22" width="140" height="4" rx="2" fill="var(--ice-dim)"/><rect x="0" y="22" width="${Math.min(140, Math.max(12, tel.total_tokens_estimated / 100))}" height="4" rx="2" fill="var(--teal)"/></svg>` },
-      { label: "Injections blocked",   val: tel.blocked_injections,        delta: "prompt guard hits", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><rect x="0" y="22" width="140" height="4" rx="2" fill="var(--ice-dim)"/><rect x="0" y="22" width="${Math.min(140, tel.blocked_injections * 24)}" height="4" rx="2" fill="var(--coral)"/></svg>` },
-      { label: "Hallucination flags",  val: tel.hallucination_flags,       delta: "grounding checks", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><circle cx="12" cy="18" r="5" fill="${tel.hallucination_flags ? "var(--coral)" : "var(--teal)"}" opacity=".8"/></svg>` },
+      { label: "Trips completed",       val: tel.total_missions,            delta: "total sent", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><rect x="0" y="18" width="18" height="12" rx="3" fill="var(--teal)" opacity=".35"/><rect x="24" y="12" width="18" height="18" rx="3" fill="var(--teal)" opacity=".55"/><rect x="48" y="6" width="18" height="24" rx="3" fill="var(--teal)" opacity=".85"/></svg>` },
+      { label: "Checks & AI calls",     val: tel.total_tool_calls,          delta: "route, stock & weather", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><path d="M0,24 Q35,8 70,18 T140,6" fill="none" stroke="var(--violet)" stroke-width="2"/></svg>` },
+      { label: "Average speed",         val: `${(tel.avg_mission_latency_ms / 1000).toFixed(2)} s`, delta: "time per trip plan", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><path d="${sparkPath}" fill="none" stroke="var(--teal)" stroke-width="2" stroke-linecap="round"/></svg>` },
+      { label: "AI words processed",    val: tel.total_tokens_estimated,    delta: "total across all trips", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><rect x="0" y="22" width="140" height="4" rx="2" fill="var(--ice-dim)"/><rect x="0" y="22" width="${Math.min(140, Math.max(12, tel.total_tokens_estimated / 100))}" height="4" rx="2" fill="var(--teal)"/></svg>` },
+      { label: "Blocked unsafe inputs", val: tel.blocked_injections,        delta: "security protection", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><rect x="0" y="22" width="140" height="4" rx="2" fill="var(--ice-dim)"/><rect x="0" y="22" width="${Math.min(140, tel.blocked_injections * 24)}" height="4" rx="2" fill="var(--coral)"/></svg>` },
+      { label: "Accuracy warnings",     val: tel.hallucination_flags,       delta: "fact-check flags", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><circle cx="12" cy="18" r="5" fill="${tel.hallucination_flags ? "var(--coral)" : "var(--teal)"}" opacity=".8"/></svg>` },
     ];
     telGrid.innerHTML = telItems.map((item) => `
       <div class="tel-card">

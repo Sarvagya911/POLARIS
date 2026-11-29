@@ -53,22 +53,22 @@
     </div>
 
     <nav class="rail-nav" aria-label="Views">
-      <button class="nav-item active" data-view="operations" title="Operations &amp; Map">
+      <button class="nav-item active" data-view="operations" title="Map &amp; Dispatch">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/><path d="M5.6 5.6a9 9 0 0 1 12.8 0"/></svg>
-        <span class="nav-label">Operations</span>
+        <span class="nav-label">Map &amp; Dispatch</span>
       </button>
-      <button class="nav-item" data-view="inventory" title="Asset Inventory">
+      <button class="nav-item" data-view="inventory" title="Station Supplies">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>
-        <span class="nav-label">Inventory</span>
+        <span class="nav-label">Supplies</span>
         <span id="navLowStockPill" class="nav-pill hidden">0</span>
       </button>
-      <button class="nav-item" data-view="comms" title="Agent Comms &amp; SOPs">
+      <button class="nav-item" data-view="comms" title="Messages &amp; Guides">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>
-        <span class="nav-label">Comms &amp; SOPs</span>
+        <span class="nav-label">Guides &amp; Log</span>
       </button>
-      <button class="nav-item" data-view="governance" title="Telemetry &amp; Audit">
+      <button class="nav-item" data-view="governance" title="System Health &amp; Activity">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
-        <span class="nav-label">Telemetry</span>
+        <span class="nav-label">System Health</span>
       </button>
     </nav>
 
@@ -91,31 +91,31 @@
     <div class="topbar-kpis">
       <div class="kpi-inline">
         <span class="kpi-val" id="kpiStations">6</span>
-        <span class="kpi-lbl">Stations</span>
+        <span class="kpi-lbl">Bases</span>
       </div>
       <div class="kpi-inline">
         <span class="kpi-val warn" id="kpiLowStock">—</span>
-        <span class="kpi-lbl">Low stock</span>
+        <span class="kpi-lbl">Running low</span>
       </div>
       <div class="kpi-inline">
         <span class="kpi-val" id="kpiIncidents">—</span>
-        <span class="kpi-lbl">Incidents</span>
+        <span class="kpi-lbl">Alerts</span>
       </div>
       <div class="kpi-inline">
         <span class="kpi-val" id="kpiMissions">0</span>
-        <span class="kpi-lbl">Missions</span>
+        <span class="kpi-lbl">Trips</span>
       </div>
     </div>
 
     <!-- Command Palette trigger -->
     <button class="palette-trigger" id="paletteTrigger" type="button" title="Open quick search (Ctrl+K)">
-      <span>Jump to…</span>
+      <span>Search…</span>
       <kbd>Ctrl+K</kbd>
     </button>
 
     <!-- Quick 1-click sign-in when signed out -->
-    <button class="quick-signin-btn" id="quickSignInBtn" type="button" title="One-click sign in as Expedition Commander">
-      Sign in (Commander)
+    <button class="quick-signin-btn" id="quickSignInBtn" type="button" title="One-click demo sign in">
+      Start Demo (Sign In)
     </button>
 
     <!-- Theme toggle -->
@@ -164,7 +164,7 @@
         <svg id="polarMap" viewBox="40 25 600 430" role="img" aria-label="Antarctic logistics corridor map"></svg>
 
         <!-- Map overlays -->
-        <div class="map-click-hint" id="mapClickHint">Click a station to set origin, then destination</div>
+        <div class="map-click-hint" id="mapClickHint">Click a base on the map to choose where to start</div>
         <div class="map-scale" aria-hidden="true">
           <div class="map-scale-bar"></div>
           <span class="map-scale-lbl" id="mapScaleLbl">500 km</span>
@@ -184,25 +184,25 @@
         <!-- Map HUD (bottom left) -->
         <div id="mapHud" class="map-hud">
           <div class="hud-row">
-            <span class="lbl">Leg</span>
-            <span class="mono" id="hudSelected">STN-BHARATI → STN-DEPOT7</span>
+            <span class="lbl">Trip</span>
+            <span class="mono" id="hudSelected">Bharati → Depot 7</span>
           </div>
           <div class="hud-row">
-            <span class="lbl">Route</span>
-            <span class="mono" id="hudRoute">Awaiting dispatch</span>
+            <span class="lbl">Path</span>
+            <span class="mono" id="hudRoute">Ready to plan</span>
           </div>
           <div class="hud-row">
             <span class="lbl">Weather</span>
             <span class="mono" id="hudWeather">—</span>
           </div>
-          <button type="button" id="reopenBriefingBtn" class="hud-briefing-btn hidden">View mission order</button>
+          <button type="button" id="reopenBriefingBtn" class="hud-briefing-btn hidden">View mission plan</button>
         </div>
 
         <!-- Map legend (bottom right) -->
         <div class="map-legend">
-          <div class="legend-item"><i class="swatch ok"></i>Operational</div>
-          <div class="legend-item"><i class="swatch warn"></i>Caution</div>
-          <div class="legend-item"><i class="swatch route"></i>Active route</div>
+          <div class="legend-item"><i class="swatch ok"></i>Normal</div>
+          <div class="legend-item"><i class="swatch warn"></i>Storm warning</div>
+          <div class="legend-item"><i class="swatch route"></i>Planned path</div>
         </div>
 
         <!-- Dispatch panel (floating, right edge) -->
@@ -213,65 +213,65 @@
 
           <div class="dispatch-inner">
             <div class="dispatch-head">
-              <h2>Dispatch a mission</h2>
-              <span class="mono" style="font-size:10px;color:var(--ink-muted)">4 agent passes</span>
+              <h2>Send supplies or help</h2>
+              <span class="mono" style="font-size:10px;color:var(--ink-muted)">3 AI helpers</span>
             </div>
 
             <!-- Scenario chips -->
             <div>
-              <div class="lbl" style="margin-bottom:6px">Quick scenarios</div>
+              <div class="lbl" style="margin-bottom:5px">Try an example</div>
               <div class="preset-chips">
-                <button type="button" class="preset-btn" data-preset="resupply">⚡ Fuel &amp; Med resupply</button>
-                <button type="button" class="preset-btn" data-preset="whiteout">🌨 Whiteout SAR</button>
-                <button type="button" class="preset-btn" data-preset="vessel">🚢 Icebreaker relay</button>
-                <button type="button" class="preset-btn danger" data-preset="injection">🛡 Test injection guard</button>
+                <button type="button" class="preset-btn" data-preset="resupply">⚡ Send Medical Kits</button>
+                <button type="button" class="preset-btn" data-preset="whiteout">🌨 Storm Rescue</button>
+                <button type="button" class="preset-btn" data-preset="vessel">🚢 Ship Fuel Run</button>
+                <button type="button" class="preset-btn danger" data-preset="injection">🛡 Test Security</button>
               </div>
             </div>
 
             <form id="missionForm" class="dispatch-form">
               <label class="field">
-                <span>Operational objective</span>
-                <textarea id="objective" rows="2" placeholder="Describe what needs to happen at which station…"></textarea>
+                <span>What do you need done?</span>
+                <textarea id="objective" rows="2" placeholder="Example: Send 3 medical kits from Bharati to Depot 7…"></textarea>
               </label>
 
               <div class="field-row">
                 <label class="field">
-                  <span>Origin hub</span>
+                  <span>From</span>
                   <select id="originStation">
-                    <option value="STN-BHARATI">STN-BHARATI · Bharati</option>
-                    <option value="STN-MCMURDO">STN-MCMURDO · McMurdo</option>
-                    <option value="VSL-POLARSTAR">VSL-POLARSTAR · Polar Star</option>
-                    <option value="STN-MAITRI">STN-MAITRI · Maitri</option>
-                    <option value="STN-ROTHERA">STN-ROTHERA · Rothera</option>
-                    <option value="STN-DEPOT7">STN-DEPOT7 · Depot 7</option>
+                    <option value="STN-BHARATI">Bharati Station</option>
+                    <option value="STN-MCMURDO">McMurdo Hub</option>
+                    <option value="VSL-POLARSTAR">Polar Star Ship</option>
+                    <option value="STN-MAITRI">Maitri Station</option>
+                    <option value="STN-ROTHERA">Rothera Base</option>
+                    <option value="STN-DEPOT7">Depot 7</option>
                   </select>
                 </label>
                 <label class="field">
-                  <span>Destination</span>
+                  <span>To</span>
                   <select id="destStation">
-                    <option value="STN-DEPOT7">STN-DEPOT7 · Depot 7</option>
-                    <option value="STN-MAITRI">STN-MAITRI · Maitri</option>
-                    <option value="STN-BHARATI">STN-BHARATI · Bharati</option>
-                    <option value="STN-ROTHERA">STN-ROTHERA · Rothera</option>
-                    <option value="STN-MCMURDO">STN-MCMURDO · McMurdo</option>
-                    <option value="VSL-POLARSTAR">VSL-POLARSTAR · Polar Star</option>
+                    <option value="STN-DEPOT7">Depot 7</option>
+                    <option value="STN-MAITRI">Maitri Station</option>
+                    <option value="STN-BHARATI">Bharati Station</option>
+                    <option value="STN-ROTHERA">Rothera Base</option>
+                    <option value="STN-MCMURDO">McMurdo Hub</option>
+                    <option value="VSL-POLARSTAR">Polar Star Ship</option>
                   </select>
                 </label>
               </div>
 
               <div class="field-row">
                 <label class="field">
-                  <span>Cargo SKU</span>
+                  <span>Supply item</span>
                   <select id="requiredSku">
-                    <option value="">Route recon only</option>
-                    <option value="FUEL-JET-A1">FUEL-JET-A1 · Jet-A1</option>
-                    <option value="MED-TRAUMA-KIT">MED-TRAUMA-KIT · Trauma kit</option>
-                    <option value="RAT-HIGHCAL">RAT-HIGHCAL · Polar rations</option>
-                    <option value="SAT-COMMS-RIG">SAT-COMMS-RIG · Comms relay</option>
+                    <option value="">Just check route</option>
+                    <option value="FUEL-JET-A1">Aviation Fuel (Jet-A1)</option>
+                    <option value="MED-TRAUMA-KIT">Medical Trauma Kits</option>
+                    <option value="RAT-HIGHCAL">Polar Food Rations</option>
+                    <option value="SAT-COMMS-RIG">Satellite Comms Rig</option>
                   </select>
                 </label>
                 <label class="field">
-                  <span>Quantity</span>
+                  <span>Amount</span>
                   <input id="requiredQty" type="number" min="0" value="0" />
                 </label>
               </div>
@@ -281,23 +281,23 @@
                 <input type="checkbox" id="executeTransfer" />
                 <span class="toggle-track"></span>
                 <span class="toggle-text">
-                  <strong>Commit inventory transfer</strong>
-                  Writes the stock move to shared state — requires <span class="mono">inventory:write</span>
+                  <strong>Update stock counts</strong>
+                  Actually move these supplies in the database
                 </span>
               </label>
               <label class="toggle-item">
                 <input type="checkbox" id="isEmergency" />
                 <span class="toggle-track"></span>
                 <span class="toggle-text">
-                  <strong>Declare SAR emergency</strong>
-                  Triggers priority dispatch and 72 h reserve staging — requires <span class="mono">emergency:dispatch</span>
+                  <strong>Urgent rescue / storm alert</strong>
+                  Mark this as a high-priority emergency trip
                 </span>
               </label>
 
               <div id="dispatchError" class="inline-alert hidden"></div>
 
               <button id="launchBtn" type="submit" class="btn btn-accent btn-full">
-                Send help to station
+                Plan &amp; send now
               </button>
             </form>
           </div>
@@ -313,13 +313,13 @@
               <div class="node-icon planner">🗺</div>
             </div>
             <div>
-              <div class="node-name" id="card-ExpeditionPlanner">ExpeditionPlanner</div>
-              <div class="node-role">Geospatial routing &amp; weather</div>
+              <div class="node-name" id="card-ExpeditionPlanner">Route &amp; Weather</div>
+              <div class="node-role">Finds safest path &amp; live forecast</div>
             </div>
-            <span class="status-pill" id="status-ExpeditionPlanner" style="margin-left:auto">Standby</span>
+            <span class="status-pill" id="status-ExpeditionPlanner" style="margin-left:auto">Ready</span>
           </div>
-          <div class="node-body" id="body-ExpeditionPlanner">Computes multi-leg polar corridors via NetworkX, queries weather telemetry, and evaluates SOP fuel constraints.</div>
-          <div class="node-meta mono" id="meta-ExpeditionPlanner">Tools: compute_optimal_route · fetch_polar_weather · rag_retrieve</div>
+          <div class="node-body" id="body-ExpeditionPlanner">Finds the shortest path between bases, checks live Antarctic weather, and estimates fuel needed.</div>
+          <div class="node-meta mono" id="meta-ExpeditionPlanner">Click to expand details</div>
         </div>
 
         <!-- InventoryAgent -->
@@ -329,13 +329,13 @@
               <div class="node-icon inventory">📦</div>
             </div>
             <div>
-              <div class="node-name" id="card-InventoryAgent">InventoryAgent</div>
-              <div class="node-role">Cargo, fuel &amp; cold-chain</div>
+              <div class="node-name" id="card-InventoryAgent">Supplies &amp; Stock</div>
+              <div class="node-role">Checks base reserves &amp; transfers</div>
             </div>
-            <span class="status-pill" id="status-InventoryAgent" style="margin-left:auto">Standby</span>
+            <span class="status-pill" id="status-InventoryAgent" style="margin-left:auto">Ready</span>
           </div>
-          <div class="node-body" id="body-InventoryAgent">Audits destination stock against minimum thresholds, identifies surplus network hubs, and executes authorized transfers.</div>
-          <div class="node-meta mono" id="meta-InventoryAgent">Tools: inspect_station_inventory · find_surplus_source · execute_stock_transfer</div>
+          <div class="node-body" id="body-InventoryAgent">Checks if the destination has enough supplies and moves stock from nearby bases if needed.</div>
+          <div class="node-meta mono" id="meta-InventoryAgent">Click to expand details</div>
         </div>
 
         <!-- EmergencyCoordinator -->
@@ -345,13 +345,13 @@
               <div class="node-icon emergency">🚨</div>
             </div>
             <div>
-              <div class="node-name" id="card-EmergencyCoordinator">EmergencyCoordinator</div>
-              <div class="node-role">Hazard triage &amp; SAR dispatch</div>
+              <div class="node-name" id="card-EmergencyCoordinator">Safety &amp; Rescue</div>
+              <div class="node-role">Checks storm risk &amp; alerts</div>
             </div>
-            <span class="status-pill" id="status-EmergencyCoordinator" style="margin-left:auto">Standby</span>
+            <span class="status-pill" id="status-EmergencyCoordinator" style="margin-left:auto">Ready</span>
           </div>
-          <div class="node-body" id="body-EmergencyCoordinator">Synthesizes peer agent findings with severe weather risk, stages 72 h reserves, and logs medevac/SAR dispatch orders.</div>
-          <div class="node-meta mono" id="meta-EmergencyCoordinator">Tools: triage_and_log_emergency · rag_retrieve</div>
+          <div class="node-body" id="body-EmergencyCoordinator">Reviews weather hazards, checks safety rules, and prepares emergency rescue support if needed.</div>
+          <div class="node-meta mono" id="meta-EmergencyCoordinator">Click to expand details</div>
         </div>
 
         <!-- Commander (synthesis) node -->
@@ -361,12 +361,12 @@
               <div class="node-icon commander">⭐</div>
             </div>
             <div>
-              <div class="node-name">Commander</div>
-              <div class="node-role">Synthesis &amp; grounding</div>
+              <div class="node-name">Final Summary</div>
+              <div class="node-role">Combines &amp; verifies the plan</div>
             </div>
           </div>
-          <div class="node-body">Consolidates all agent outputs into a single validated mission order with citations and grounding verdict.</div>
-          <div class="node-meta mono">4-pass orchestrator · HMAC-signed · Hallucination-checked</div>
+          <div class="node-body">Combines all 3 checks into one clear action plan and verifies every station name and rule.</div>
+          <div class="node-meta mono">Verified against live data</div>
         </div>
       </div>
     </section>
@@ -378,10 +378,10 @@
         <div class="briefing-top">
           <div>
             <div class="briefing-id mono" id="briefingId">EXP-000000</div>
-            <h2 class="briefing-title serif">Commander operational order</h2>
+            <h2 class="briefing-title serif">Mission plan ready</h2>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-shrink:0">
-            <span class="status-pill ok" id="validationBadge">Grounded</span>
+            <span class="status-pill ok" id="validationBadge">Verified safe</span>
             <span class="mono" id="briefingMeta" style="font-size:10px;color:var(--ink-muted)"></span>
             <button class="briefing-close" id="briefingClose" aria-label="Close briefing">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
@@ -391,7 +391,7 @@
 
         <div class="briefing-stat-row" id="briefingStats">
           <div class="briefing-stat">
-            <div class="briefing-stat-label">Route</div>
+            <div class="briefing-stat-label">Path</div>
             <div class="briefing-stat-value" id="statRoute" style="font-size:var(--text-base)">—</div>
           </div>
           <div class="briefing-stat">
@@ -399,11 +399,11 @@
             <div class="briefing-stat-value" id="statDist">—</div>
           </div>
           <div class="briefing-stat">
-            <div class="briefing-stat-label">Fuel est.</div>
+            <div class="briefing-stat-label">Fuel needed</div>
             <div class="briefing-stat-value" id="statFuel">—</div>
           </div>
           <div class="briefing-stat">
-            <div class="briefing-stat-label">Condition</div>
+            <div class="briefing-stat-label">Weather</div>
             <div class="briefing-stat-value" id="statWeather">—</div>
           </div>
         </div>
@@ -418,8 +418,8 @@
       <div class="surface">
         <div class="surface-head">
           <div>
-            <h2>Stock across the network</h2>
-            <span class="meta">Live SQLite shared state across all Antarctic stations &amp; vessels</span>
+            <h2>Station supplies</h2>
+            <span class="meta">See what each base currently has and send more if anything is running low</span>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <select id="invStationFilter" aria-label="Filter by station" class="hidden">
@@ -462,26 +462,26 @@
       <div class="two-col">
         <div class="surface">
           <div class="surface-head">
-            <h2>SAR &amp; weather incidents</h2>
+            <h2>Active alerts</h2>
           </div>
           <div class="surface-body">
             <div id="incidentsList" class="log-list">
               <div class="empty-state">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                <p>No active incidents.<br/>All stations nominal.</p>
+                <p>No active alerts.<br/>All bases are operating normally.</p>
               </div>
             </div>
           </div>
         </div>
         <div class="surface">
           <div class="surface-head">
-            <h2>Expedition dispatch history</h2>
+            <h2>Past trips</h2>
           </div>
           <div class="surface-body">
             <div id="expeditionsList" class="log-list">
               <div class="empty-state">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>
-                <p>No missions dispatched yet.<br/>Use Operations to send your first mission.</p>
+                <p>No trips sent yet.<br/>Go to Map &amp; Dispatch to plan your first trip.</p>
               </div>
             </div>
           </div>
@@ -495,8 +495,8 @@
         <div class="surface">
           <div class="surface-head">
             <div>
-              <h2>What the agents are saying</h2>
-              <span class="meta">Live-streamed over WebSocket</span>
+              <h2>Live activity log</h2>
+              <span class="meta">Step-by-step updates as helpers plan your trip</span>
             </div>
             <span class="dot ok" id="commsWsDot" style="flex-shrink:0"></span>
           </div>
@@ -504,7 +504,7 @@
             <div id="agentFeed" class="log-list tall">
               <div class="empty-state">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 5h16v11H9l-5 4z"/></svg>
-                <p>No agent messages yet.<br/>Dispatch a mission to see the pipeline in action.</p>
+                <p>No activity yet.<br/>Send a trip from the map to watch live updates here.</p>
               </div>
             </div>
           </div>
@@ -512,23 +512,23 @@
 
         <div class="surface">
           <div class="surface-head">
-            <h2>Operating procedures</h2>
+            <h2>Safety &amp; field guides</h2>
           </div>
           <form id="ragForm" class="rag-search-bar">
-            <input id="ragQuery" type="text" placeholder="Search SOPs — whiteout, Jet-A1, cold chain…" />
+            <input id="ragQuery" type="text" placeholder="Search guides — storm rules, fuel, medical kits…" />
             <button type="submit" class="btn btn-primary">Search</button>
           </form>
           <div class="inv-filters" id="sopQuickChips" style="padding:10px 16px 0">
-            <button type="button" class="filter-chip" data-q="whiteout">Whiteout SAR</button>
-            <button type="button" class="filter-chip" data-q="Jet-A1 fuel reserve">Jet-A1 reserves</button>
-            <button type="button" class="filter-chip" data-q="cold chain medical">Cold-chain medical</button>
-            <button type="button" class="filter-chip" data-q="helipad wind">Helipad limits</button>
+            <button type="button" class="filter-chip" data-q="whiteout">Storm rescue rules</button>
+            <button type="button" class="filter-chip" data-q="Jet-A1 fuel reserve">Fuel limits</button>
+            <button type="button" class="filter-chip" data-q="cold chain medical">Medical storage</button>
+            <button type="button" class="filter-chip" data-q="helipad wind">Landing limits</button>
           </div>
           <div class="surface-body">
             <div id="ragResults" class="log-list tall">
               <div class="empty-state">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-                <p>Search the polar SOP knowledge base above.<br/>Results show excerpt and relevance score.</p>
+                <p>Click a topic above or type a question to read the field guides.</p>
               </div>
             </div>
           </div>
@@ -544,21 +544,21 @@
       <div class="two-col">
         <div class="surface">
           <div class="surface-head">
-            <h2>Recent execution spans</h2>
+            <h2>Recent system checks</h2>
             <button id="refreshGovBtn" class="btn btn-sm">↻ Refresh</button>
           </div>
           <div class="surface-body">
             <div id="spansList" class="log-list tall">
               <div class="empty-state">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
-                <p>No execution spans recorded yet.</p>
+                <p>No checks recorded yet.</p>
               </div>
             </div>
           </div>
         </div>
         <div class="surface">
           <div class="surface-head">
-            <h2>Audit trail</h2>
+            <h2>Security &amp; permission log</h2>
             <div class="inv-filters" id="auditFilterChips">
               <button type="button" class="filter-chip active" data-outcome="">All</button>
               <button type="button" class="filter-chip" data-outcome="ALLOWED">Allowed</button>
