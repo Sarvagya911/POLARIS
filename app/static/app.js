@@ -113,9 +113,31 @@ document.getElementById("avatarBtn").addEventListener("click", (e) => {
   const open = dd.classList.toggle("open");
   document.getElementById("avatarBtn").setAttribute("aria-expanded", open);
 });
+document.getElementById("avatarDropdown").addEventListener("click", (e) => {
+  e.stopPropagation();
+});
 document.addEventListener("click", () => {
   document.getElementById("avatarDropdown").classList.remove("open");
   document.getElementById("avatarBtn").setAttribute("aria-expanded", "false");
+});
+
+// Quick Sign-In button & Palette trigger
+document.getElementById("quickSignInBtn")?.addEventListener("click", () => {
+  document.getElementById("rolePreset").value = "commander:polaris-cmd-2026";
+  document.getElementById("loginBtn").click();
+});
+document.getElementById("paletteTrigger")?.addEventListener("click", () => openPalette());
+
+// Pipeline node expand/collapse
+document.querySelectorAll(".pipeline-node").forEach((node) => {
+  node.addEventListener("click", () => node.classList.toggle("expanded"));
+});
+
+// Re-open briefing sheet
+document.getElementById("reopenBriefingBtn")?.addEventListener("click", () => {
+  const sheet = document.getElementById("briefingBar");
+  sheet.classList.add("open");
+  sheet.setAttribute("aria-hidden", "false");
 });
 
 // ── Navigation ────────────────────────────────────────────────
@@ -149,12 +171,16 @@ document.getElementById("briefingClose").addEventListener("click", () => {
 
 // ── Command Palette (Ctrl/Cmd+K) ─────────────────────────────
 const PALETTE_ITEMS = [
-  { label: "Operations & Map",      view: "operations",  icon: "🗺", key: "O" },
-  { label: "Asset Inventory",       view: "inventory",   icon: "📦", key: "I" },
-  { label: "Agent Comms & SOPs",    view: "comms",       icon: "💬", key: "C" },
-  { label: "Telemetry & Audit",     view: "governance",  icon: "📊", key: "T" },
-  { label: "Sign in as Commander",  action: "login-commander" },
-  { label: "Toggle dark/light theme", action: "theme" },
+  { label: "Operations & Map",         view: "operations",  icon: "🗺", key: "O" },
+  { label: "Asset Inventory",          view: "inventory",   icon: "📦", key: "I" },
+  { label: "Agent Comms & SOPs",       view: "comms",       icon: "💬", key: "C" },
+  { label: "Telemetry & Audit",        view: "governance",  icon: "📊", key: "T" },
+  { label: "Scenario: Fuel & Med",     preset: "resupply",  icon: "⚡" },
+  { label: "Scenario: Whiteout SAR",   preset: "whiteout",  icon: "🌨" },
+  { label: "Scenario: Icebreaker",     preset: "vessel",    icon: "🚢" },
+  { label: "Scenario: Injection Test", preset: "injection", icon: "🛡" },
+  { label: "Sign in as Commander",     action: "login-commander", icon: "👤" },
+  { label: "Toggle dark/light theme",  action: "theme",     icon: "🌓" },
 ];
 
 document.addEventListener("keydown", (e) => {
@@ -219,6 +245,9 @@ function renderPaletteItems(q) {
     el.addEventListener("click", () => {
       if (item.view) {
         switchView(item.view);
+      } else if (item.preset) {
+        switchView("operations");
+        document.querySelector(`.preset-btn[data-preset="${item.preset}"]`)?.click();
       } else if (item.action === "login-commander") {
         document.getElementById("rolePreset").value = "commander:polaris-cmd-2026";
         document.getElementById("loginBtn").click();
@@ -459,31 +488,42 @@ function renderPolarMap() {
       if (clickMode === "origin") {
         document.getElementById("originStation").value = sid;
         clickMode = "dest";
+        showToast(`Origin: ${sid} — now click destination`, "info", 2200);
       } else {
+        if (sid === document.getElementById("originStation").value) {
+          showToast("Destination must differ from origin", "error", 2200);
+          return;
+        }
         document.getElementById("destStation").value = sid;
         clickMode = "origin";
+        showToast(`Route leg: ${document.getElementById("originStation").value} → ${sid}`, "info", 2200);
       }
       updateSelectionHud();
       renderPolarMap();
     });
 
     // Tooltip on hover
-    node.addEventListener("mouseenter", (e) => {
+    node.addEventListener("mouseenter", () => {
       const rect  = svg.getBoundingClientRect();
-      const p     = coords[node.dataset.id];
+      const sid   = node.dataset.id;
+      const p     = coords[sid];
+      const st    = networkData.stations.find((x) => x.id === sid);
       if (!p) return;
-      const svgW  = svg.viewBox.baseVal.width  || 540;
-      const svgH  = svg.viewBox.baseVal.height || 385;
+      const svgW  = svg.viewBox.baseVal.width  || 600;
+      const svgH  = svg.viewBox.baseVal.height || 410;
       const scaleX = rect.width  / svgW;
       const scaleY = rect.height / svgH;
-      const viewX  = svg.viewBox.baseVal.x || 95;
-      const viewY  = svg.viewBox.baseVal.y || 30;
+      const viewX  = svg.viewBox.baseVal.x || 40;
+      const viewY  = svg.viewBox.baseVal.y || 15;
       const screenX = rect.left + (p.x - viewX) * scaleX;
       const screenY = rect.top  + (p.y - viewY) * scaleY;
 
-      document.getElementById("tooltipName").textContent   = node.dataset.name || node.dataset.id;
+      document.getElementById("tooltipName").textContent   = node.dataset.name || sid;
       document.getElementById("tooltipStatus").textContent = node.dataset.status || "—";
-      document.getElementById("tooltipWind").textContent   = "—";
+      const latestW = window._stationWeather?.[sid];
+      document.getElementById("tooltipWind").textContent = latestW
+        ? `${latestW.temperature_c}°C · ${latestW.wind_kmh} km/h`
+        : (st ? (st.helipad ? "Helipad ready" : "No helipad") : "—");
       tooltip.style.left = `${screenX}px`;
       tooltip.style.top  = `${screenY}px`;
       tooltip.classList.add("visible");
@@ -636,9 +676,12 @@ document.getElementById("loginBtn").addEventListener("click", async () => {
       .join("");
 
     document.getElementById("avatarDropdown").classList.remove("open");
+    document.getElementById("quickSignInBtn")?.classList.add("hidden");
     showToast(`Signed in as ${data.full_name}`, "success");
     appendCommsEntry("Security", "Session", `Authenticated as ${data.full_name} [${data.role}]`);
     await refreshAllState();
+    // Pre-populate SOPs so Comms & SOPs is immediately useful
+    runSopSearch("polar fuel reserve whiteout");
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -651,7 +694,16 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
   errBox.classList.add("hidden");
 
   if (!authToken) {
-    errBox.textContent = "Sign in to an operator session first (top-right avatar).";
+    errBox.textContent = "Click 'Sign in (Commander)' in the top bar first.";
+    errBox.classList.remove("hidden");
+    showToast("Click 'Sign in (Commander)' in the top bar to start", "error");
+    return;
+  }
+
+  const origVal = document.getElementById("originStation").value;
+  const destVal = document.getElementById("destStation").value;
+  if (origVal === destVal) {
+    errBox.textContent = "Origin and destination must be different stations.";
     errBox.classList.remove("hidden");
     return;
   }
@@ -703,6 +755,9 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
       `${activeRouteWaypoints.join(" → ")} (${res.route.total_distance_km} km · ${res.route.estimated_fuel_liters} L Jet-A1)`;
     document.getElementById("hudWeather").textContent =
       `${res.weather.flight_condition} · ${res.weather.temperature_c}°C · ${res.weather.wind_kmh} km/h (${res.weather.source})`;
+    window._stationWeather = window._stationWeather || {};
+    window._stationWeather[payload.destination_station] = res.weather;
+    document.getElementById("reopenBriefingBtn")?.classList.remove("hidden");
 
     // Commander briefing sheet
     const sheet = document.getElementById("briefingBar");
@@ -720,8 +775,18 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
       `${res.llm_calls_count} LLM passes · ${res.total_tokens} tok · ${res.duration_ms} ms`;
 
     document.getElementById("citationsList").innerHTML = (res.citations || [])
-      .map((c) => `<span class="citation-chip">${esc(c)}</span>`)
+      .map((c) => `<span class="citation-chip" title="Open in SOP knowledge base">${esc(c)}</span>`)
       .join("");
+    document.querySelectorAll("#citationsList .citation-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        sheet.classList.remove("open");
+        sheet.setAttribute("aria-hidden", "true");
+        switchView("comms");
+        const q = chip.textContent.trim();
+        document.getElementById("ragQuery").value = q;
+        runSopSearch(q);
+      });
+    });
 
     // Fill stat row
     document.getElementById("statRoute").textContent =
@@ -755,6 +820,8 @@ document.querySelectorAll(".preset-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     const p = PRESETS[btn.dataset.preset];
     if (!p) return;
+    document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
     document.getElementById("objective").value         = p.objective;
     document.getElementById("originStation").value     = p.origin;
     document.getElementById("destStation").value       = p.dest;
@@ -799,11 +866,14 @@ async function refreshAllState() {
 
     const chipsWrap = document.getElementById("invFilterChips");
     if (chipsWrap) {
-      chipsWrap.innerHTML = `<button type="button" class="filter-chip ${prev === "" ? "active" : ""}" data-station="">All stations</button>` +
+      chipsWrap.innerHTML =
+        `<button type="button" class="filter-chip ${prev === "" ? "active" : ""}" data-station="">All stations</button>` +
+        `<button type="button" class="filter-chip ${prev === "__LOW__" ? "active" : ""}" data-station="__LOW__">Low stock only</button>` +
         state.stations.map((s) => `<button type="button" class="filter-chip ${prev === s.id ? "active" : ""}" data-station="${esc(s.id)}">${esc(s.id)}</button>`).join("");
       chipsWrap.querySelectorAll(".filter-chip").forEach((chip) => {
         chip.addEventListener("click", () => {
-          filter.value = chip.dataset.station;
+          window._invFilterMode = chip.dataset.station;
+          if (chip.dataset.station !== "__LOW__") filter.value = chip.dataset.station;
           chipsWrap.querySelectorAll(".filter-chip").forEach((c) => c.classList.remove("active"));
           chip.classList.add("active");
           renderInventoryTable(window._cachedInventory || [], window._cachedLowStock || []);
@@ -921,8 +991,12 @@ document.querySelectorAll("#auditFilterChips .filter-chip").forEach((chip) => {
 
 // ── Inventory Tiles & Table ───────────────────────────────────
 function renderInventoryTable(inventory, lowStock) {
-  const filterVal = document.getElementById("invStationFilter").value;
-  const rows      = filterVal ? inventory.filter((i) => i.station_id === filterVal) : inventory;
+  const mode      = window._invFilterMode ?? document.getElementById("invStationFilter").value;
+  const rows      = mode === "__LOW__"
+    ? inventory.filter((i) => i.quantity < i.min_threshold)
+    : mode
+    ? inventory.filter((i) => i.station_id === mode)
+    : inventory;
 
   const banner = document.getElementById("lowStockBanner");
   if (lowStock.length > 0) {
@@ -1062,10 +1136,9 @@ document.getElementById("originStation").addEventListener("change", () => { upda
 document.getElementById("destStation").addEventListener("change",   () => { updateSelectionHud(); renderPolarMap(); });
 
 // SOP Search
-document.getElementById("ragForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
+async function runSopSearch(query) {
   if (!authToken) { showToast("Sign in to query the SOP knowledge base", "error"); return; }
-  const q = document.getElementById("ragQuery").value.trim() || "fuel reserve whiteout";
+  const q = (query || "").trim() || "fuel reserve whiteout";
   try {
     const res = await apiFetch(`/api/rag/search?q=${encodeURIComponent(q)}`);
     const results = document.getElementById("ragResults");
@@ -1077,6 +1150,19 @@ document.getElementById("ragForm").addEventListener("submit", async (e) => {
   } catch (err) {
     showToast(err.message, "error");
   }
+}
+
+document.getElementById("ragForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await runSopSearch(document.getElementById("ragQuery").value);
+});
+
+document.querySelectorAll("#sopQuickChips .filter-chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    const q = chip.dataset.q || "";
+    document.getElementById("ragQuery").value = q;
+    runSopSearch(q);
+  });
 });
 
 // ── WebSocket ─────────────────────────────────────────────────

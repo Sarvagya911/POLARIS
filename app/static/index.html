@@ -107,6 +107,17 @@
       </div>
     </div>
 
+    <!-- Command Palette trigger -->
+    <button class="palette-trigger" id="paletteTrigger" type="button" title="Open quick search (Ctrl+K)">
+      <span>Jump to…</span>
+      <kbd>Ctrl+K</kbd>
+    </button>
+
+    <!-- Quick 1-click sign-in when signed out -->
+    <button class="quick-signin-btn" id="quickSignInBtn" type="button" title="One-click sign in as Expedition Commander">
+      Sign in (Commander)
+    </button>
+
     <!-- Theme toggle -->
     <button class="theme-toggle" id="themeToggle" title="Toggle dark mode" aria-label="Toggle dark/light theme">
       <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -184,6 +195,7 @@
             <span class="lbl">Weather</span>
             <span class="mono" id="hudWeather">—</span>
           </div>
+          <button type="button" id="reopenBriefingBtn" class="hud-briefing-btn hidden">View mission order</button>
         </div>
 
         <!-- Map legend (bottom right) -->
@@ -506,6 +518,12 @@
             <input id="ragQuery" type="text" placeholder="Search SOPs — whiteout, Jet-A1, cold chain…" />
             <button type="submit" class="btn btn-primary">Search</button>
           </form>
+          <div class="inv-filters" id="sopQuickChips" style="padding:10px 16px 0">
+            <button type="button" class="filter-chip" data-q="whiteout">Whiteout SAR</button>
+            <button type="button" class="filter-chip" data-q="Jet-A1 fuel reserve">Jet-A1 reserves</button>
+            <button type="button" class="filter-chip" data-q="cold chain medical">Cold-chain medical</button>
+            <button type="button" class="filter-chip" data-q="helipad wind">Helipad limits</button>
+          </div>
           <div class="surface-body">
             <div id="ragResults" class="log-list tall">
               <div class="empty-state">
