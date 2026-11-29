@@ -385,9 +385,9 @@ function renderPolarMap() {
 
   // ── Station label offsets ──
   const LABEL_OFFSETS = {
-    "STN-BHARATI":    { dx: 12,  dy: 16,  anchor: "start" },
-    "STN-DEPOT7":     { dx: -12, dy: -10, anchor: "end"   },
-    "VSL-POLARSTAR":  { dx: 14,  dy: -12, anchor: "start" },
+    "STN-BHARATI":    { dx: 16,  dy: 22,  anchor: "start" },
+    "STN-DEPOT7":     { dx: -16, dy: -14, anchor: "end"   },
+    "VSL-POLARSTAR":  { dx: 18,  dy: -18, anchor: "start" },
     "STN-MAITRI":     { dx: 10,  dy: -4,  anchor: "start" },
     "STN-MCMURDO":    { dx: 10,  dy: 6,   anchor: "start" },
     "STN-ROTHERA":    { dx: -10, dy: -4,  anchor: "end"   },
