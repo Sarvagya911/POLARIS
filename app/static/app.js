@@ -1081,9 +1081,9 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
   errBox.classList.add("hidden");
 
   if (!authToken) {
-    errBox.textContent = "Click 'Sign in (Commander)' in the top bar first.";
+    errBox.textContent = "Click 'Start Demo (Sign In)' in the top bar first.";
     errBox.classList.remove("hidden");
-    showToast("Click 'Sign in (Commander)' in the top bar to start", "error");
+    showToast("Click 'Start Demo (Sign In)' in the top bar to start", "error");
     return;
   }
 
