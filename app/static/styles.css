@@ -80,7 +80,10 @@
 html {
   font-size: var(--text-base);
   -webkit-font-smoothing: antialiased;
-  color-scheme: light dark;
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 body {
@@ -716,6 +719,14 @@ textarea, input[type="text"], input[type="password"], input[type="number"], sele
 [data-theme="dark"] select {
   background: rgba(255,255,255,0.05);
   border-color: rgba(255,255,255,0.1);
+}
+select option {
+  background: #f4f8fd;
+  color: #0e1c2f;
+}
+[data-theme="dark"] select option {
+  background: #0f1d36;
+  color: #d8eaf8;
 }
 textarea:focus, input:focus, select:focus {
   border-color: var(--teal-dim);
