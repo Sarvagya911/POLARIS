@@ -22,6 +22,7 @@ class ExpeditionStateStore:
         self._lock = Lock()
         self._init_schema()
         self._seed_initial_data()
+        self._seed_default_users()
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -167,6 +168,15 @@ class ExpeditionStateStore:
                     status TEXT NOT NULL,
                     approval_json TEXT NOT NULL,
                     timestamp TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS users (
+                    username TEXT PRIMARY KEY,
+                    full_name TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    created_by TEXT NOT NULL,
+                    created_at TEXT NOT NULL
                 );
                 """
             )
@@ -636,6 +646,74 @@ class ExpeditionStateStore:
                 (mission_id,),
             ).fetchall()
             return [json.loads(r["approval_json"]) for r in rows]
+
+    # ── User Management ───────────────────────────────────────────
+
+    def _seed_default_users(self) -> None:
+        from app.core.security import hash_password
+
+        defaults = [
+            ("admin", "System Administrator", "admin", "polaris-adm-2026"),
+            ("commander", "Sarvagya Singh (Expedition Commander)", "commander", "polaris-cmd-2026"),
+            ("logistics", "A. Nair (Logistics Officer)", "logistics_officer", "polaris-log-2026"),
+            ("researcher", "Dr. K. Verma (Field Researcher)", "field_researcher", "polaris-res-2026"),
+            ("auditor", "M. Rao (Compliance Auditor)", "auditor", "polaris-aud-2026"),
+        ]
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            for uname, full_name, role, raw_pw in defaults:
+                exists = conn.execute("SELECT username FROM users WHERE username = ?", (uname,)).fetchone()
+                if not exists:
+                    conn.execute(
+                        "INSERT INTO users (username, full_name, role, password_hash, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                        (uname, full_name, role, hash_password(raw_pw), "system", now),
+                    )
+
+    def get_user(self, username: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM users WHERE username = ?", (username.strip().lower(),)).fetchone()
+            return dict(row) if row else None
+
+    def list_users(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT username, full_name, role, created_by, created_at FROM users ORDER BY created_at DESC"
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def create_user(
+        self,
+        username: str,
+        full_name: str,
+        role: str,
+        password_hash: str,
+        created_by: str,
+    ) -> dict[str, Any]:
+        uname = username.strip().lower()
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            exists = conn.execute("SELECT username FROM users WHERE username = ?", (uname,)).fetchone()
+            if exists:
+                raise ValueError(f"User '{uname}' already exists.")
+            conn.execute(
+                "INSERT INTO users (username, full_name, role, password_hash, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (uname, full_name, role, password_hash, created_by, now),
+            )
+            return {
+                "username": uname,
+                "full_name": full_name,
+                "role": role,
+                "created_by": created_by,
+                "created_at": now,
+            }
+
+    def delete_user(self, username: str) -> bool:
+        uname = username.strip().lower()
+        if uname == "admin":
+            raise ValueError("Cannot delete the primary admin account.")
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM users WHERE username = ?", (uname,))
+            return cur.rowcount > 0
 
 
 state_store = ExpeditionStateStore()

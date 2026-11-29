@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
 import time
 from dataclasses import dataclass
 from enum import Enum
@@ -22,6 +23,7 @@ from app.core.telemetry import telemetry
 class Role(str, Enum):
     """Supported polar expedition operational roles."""
 
+    ADMIN = "admin"
     COMMANDER = "commander"
     LOGISTICS_OFFICER = "logistics_officer"
     FIELD_RESEARCHER = "field_researcher"
@@ -31,6 +33,7 @@ class Role(str, Enum):
 class Permission(str, Enum):
     """Fine-grained RBAC permissions."""
 
+    USER_ADMIN = "users:admin"
     MISSION_PLAN = "mission:plan"
     INVENTORY_READ = "inventory:read"
     INVENTORY_WRITE = "inventory:write"
@@ -40,7 +43,8 @@ class Permission(str, Enum):
 
 
 ROLE_PERMISSIONS: dict[Role, set[Permission]] = {
-    Role.COMMANDER: set(Permission),
+    Role.ADMIN: set(Permission),
+    Role.COMMANDER: set(Permission) - {Permission.USER_ADMIN},
     Role.LOGISTICS_OFFICER: {
         Permission.MISSION_PLAN,
         Permission.INVENTORY_READ,
@@ -60,8 +64,33 @@ ROLE_PERMISSIONS: dict[Role, set[Permission]] = {
 }
 
 
-# Demo user directory (passwords hashed with SHA-256 + app salt for self-contained verification)
+def hash_password(password: str) -> str:
+    """Hash a password with PBKDF2-HMAC-SHA256 and a random 16-byte salt."""
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("ascii"), 100_000)
+    return f"pbkdf2${salt}${dk.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    """Verify a password against a PBKDF2 or legacy SHA-256 hash."""
+    if stored_hash.startswith("pbkdf2$"):
+        try:
+            _, salt, hex_dk = stored_hash.split("$", 2)
+            dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("ascii"), 100_000)
+            return hmac.compare_digest(dk.hex(), hex_dk)
+        except Exception:
+            return False
+    candidate = hashlib.sha256(password.encode("utf-8")).hexdigest()
+    return hmac.compare_digest(candidate, stored_hash)
+
+
+# Default seeded directory (also persisted to SQLite users table)
 DEMO_USERS: dict[str, dict[str, str]] = {
+    "admin": {
+        "name": "System Administrator",
+        "role": Role.ADMIN.value,
+        "password_hash": hashlib.sha256(b"polaris-adm-2026").hexdigest(),
+    },
     "commander": {
         "name": "Sarvagya Singh (Expedition Commander)",
         "role": Role.COMMANDER.value,
@@ -151,15 +180,25 @@ def verify_access_token(token: str) -> AuthenticatedUser:
 
 
 def authenticate_user(username: str, password: str) -> AuthenticatedUser | None:
-    """Validate username and password against the user directory."""
-    record = DEMO_USERS.get(username.strip().lower())
-    if not record:
-        return None
-    candidate_hash = hashlib.sha256(password.encode("utf-8")).hexdigest()
-    if not hmac.compare_digest(candidate_hash, record["password_hash"]):
+    """Validate username and password against SQLite users table and seeded directory."""
+    uname = username.strip().lower()
+    from app.db.state_store import state_store
+
+    db_user = state_store.get_user(uname)
+    if db_user:
+        if not verify_password(password, db_user["password_hash"]):
+            return None
+        return AuthenticatedUser(
+            username=uname,
+            full_name=db_user["full_name"],
+            role=Role(db_user["role"]),
+        )
+
+    record = DEMO_USERS.get(uname)
+    if not record or not verify_password(password, record["password_hash"]):
         return None
     return AuthenticatedUser(
-        username=username.strip().lower(),
+        username=uname,
         full_name=record["name"],
         role=Role(record["role"]),
     )

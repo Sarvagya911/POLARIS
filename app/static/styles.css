@@ -692,7 +692,7 @@ h3 { font-size: var(--text-lg); }
   color: var(--ink-muted);
 }
 
-textarea, input[type="text"], input[type="number"], select {
+textarea, input[type="text"], input[type="password"], input[type="number"], select {
   width: 100%;
   background: rgba(14,28,47,0.05);
   border: 1px solid var(--ice-dim);
@@ -707,6 +707,7 @@ textarea, input[type="text"], input[type="number"], select {
 }
 [data-theme="dark"] textarea,
 [data-theme="dark"] input[type="text"],
+[data-theme="dark"] input[type="password"],
 [data-theme="dark"] input[type="number"],
 [data-theme="dark"] select {
   background: rgba(255,255,255,0.05);

@@ -124,7 +124,9 @@ document.addEventListener("click", () => {
 // Quick Sign-In button & Palette trigger
 document.getElementById("quickSignInBtn")?.addEventListener("click", () => {
   document.getElementById("rolePreset").value = "commander:polaris-cmd-2026";
-  document.getElementById("loginBtn").click();
+  document.getElementById("loginUsername").value = "commander";
+  document.getElementById("loginPassword").value = "polaris-cmd-2026";
+  document.getElementById("loginForm").dispatchEvent(new Event("submit"));
 });
 document.getElementById("paletteTrigger")?.addEventListener("click", () => openPalette());
 
@@ -733,35 +735,142 @@ function appendCommsEntry(sender, recipient, content, cls = "") {
   feed.prepend(item);
 }
 
-// ── Authentication ────────────────────────────────────────────
-document.getElementById("loginBtn").addEventListener("click", async () => {
-  const [username, password] = document.getElementById("rolePreset").value.split(":");
+// ── Authentication & Admin User Management ────────────────────
+document.getElementById("rolePreset").addEventListener("change", () => {
+  const [u, p] = document.getElementById("rolePreset").value.split(":");
+  document.getElementById("loginUsername").value = u || "";
+  document.getElementById("loginPassword").value = p || "";
+});
+
+async function performLogin(username, password) {
+  const data = await apiFetch("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+  authToken   = data.access_token;
+  currentUser = data;
+
+  document.getElementById("authDot").className = "dot ok";
+  document.getElementById("authName").textContent  = data.username.toUpperCase();
+  document.getElementById("authRole").textContent  = `${data.full_name} (${data.role})`;
+  document.getElementById("avatarInitials").textContent = data.username.substring(0, 2).toUpperCase();
+  document.getElementById("permChips").innerHTML = (data.permissions || [])
+    .map((p) => `<span class="perm-chip">${esc(p)}</span>`)
+    .join("");
+
+  document.getElementById("avatarDropdown").classList.remove("open");
+  document.getElementById("quickSignInBtn")?.classList.add("hidden");
+  document.getElementById("logoutBtn")?.classList.remove("hidden");
+
+  const isAdmin = (data.permissions || []).includes("users:admin");
+  document.getElementById("adminUserPanel")?.classList.toggle("hidden", !isAdmin);
+
+  showToast(`Signed in as ${data.full_name}`, "success");
+  appendCommsEntry("Security", "Session", `Authenticated as ${data.full_name} [${data.role}]`);
+  await refreshAllState();
+  if (isAdmin) await refreshAdminUsers();
+  runSopSearch("polar fuel reserve whiteout");
+}
+
+document.getElementById("loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const username = document.getElementById("loginUsername").value.trim();
+  const password = document.getElementById("loginPassword").value;
+  if (!username || !password) {
+    showToast("Enter both User ID and Password", "error");
+    return;
+  }
   try {
-    const data = await apiFetch("/api/auth/login", {
-      method: "POST",
-      body: JSON.stringify({ username, password }),
-    });
-    authToken   = data.access_token;
-    currentUser = data;
-
-    document.getElementById("authDot").className = "dot ok";
-    document.getElementById("authName").textContent  = data.username.toUpperCase();
-    document.getElementById("authRole").textContent  = data.full_name;
-    document.getElementById("avatarInitials").textContent = data.username.substring(0, 2).toUpperCase();
-    document.getElementById("permChips").innerHTML = (data.permissions || [])
-      .map((p) => `<span class="perm-chip">${esc(p)}</span>`)
-      .join("");
-
-    document.getElementById("avatarDropdown").classList.remove("open");
-    document.getElementById("quickSignInBtn")?.classList.add("hidden");
-    showToast(`Signed in as ${data.full_name}`, "success");
-    appendCommsEntry("Security", "Session", `Authenticated as ${data.full_name} [${data.role}]`);
-    await refreshAllState();
-    // Pre-populate SOPs so Comms & SOPs is immediately useful
-    runSopSearch("polar fuel reserve whiteout");
+    await performLogin(username, password);
   } catch (err) {
     showToast(err.message, "error");
   }
+});
+
+document.getElementById("logoutBtn")?.addEventListener("click", () => {
+  authToken = null;
+  currentUser = null;
+  document.getElementById("authDot").className = "dot muted";
+  document.getElementById("authName").textContent = "Signed out";
+  document.getElementById("authRole").textContent = "Sign in with your account or choose a role";
+  document.getElementById("avatarInitials").textContent = "?";
+  document.getElementById("permChips").innerHTML = "";
+  document.getElementById("logoutBtn")?.classList.add("hidden");
+  document.getElementById("quickSignInBtn")?.classList.remove("hidden");
+  document.getElementById("adminUserPanel")?.classList.add("hidden");
+  document.getElementById("avatarDropdown").classList.remove("open");
+  showToast("Signed out", "info", 2000);
+});
+
+async function refreshAdminUsers() {
+  if (!authToken || !(currentUser?.permissions || []).includes("users:admin")) return;
+  try {
+    const res = await apiFetch("/api/admin/users");
+    const tbody = document.getElementById("adminUsersBody");
+    if (!tbody) return;
+    tbody.innerHTML = (res.users || []).map((u) => `
+      <tr>
+        <td class="mono">${esc(u.username)}</td>
+        <td>${esc(u.full_name)}</td>
+        <td class="mono">${esc(u.role)}</td>
+        <td class="mono">${esc(u.created_by)}</td>
+        <td>${u.username === "admin" || u.username === currentUser.username
+          ? `<span class="meta">protected</span>`
+          : `<button type="button" class="btn btn-sm del-user-btn" data-user="${esc(u.username)}">Delete</button>`}</td>
+      </tr>`).join("");
+    tbody.querySelectorAll(".del-user-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await apiFetch(`/api/admin/users/${encodeURIComponent(btn.dataset.user)}`, { method: "DELETE" });
+          showToast(`Deleted user ${btn.dataset.user}`, "info");
+          await refreshAdminUsers();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    });
+  } catch (_) {}
+}
+
+document.getElementById("genUserBtn")?.addEventListener("click", async () => {
+  const role = document.getElementById("genUserRole").value;
+  const fullName = document.getElementById("genUserFullName").value.trim() || null;
+  const btn = document.getElementById("genUserBtn");
+  btn.disabled = true;
+  btn.textContent = "Generating…";
+  try {
+    const res = await apiFetch("/api/admin/users/generate", {
+      method: "POST",
+      body: JSON.stringify({ role, full_name: fullName }),
+    });
+    window._lastGeneratedCreds = res;
+    const box = document.getElementById("generatedCredsBox");
+    box.classList.remove("hidden");
+    document.getElementById("genCredsText").textContent =
+      `User ID: ${res.username}  |  Password: ${res.password}  |  Role: ${res.role} (${res.generated_by})`;
+    showToast(`Generated ${res.role} account: ${res.username}`, "success");
+    await refreshAdminUsers();
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "AI Generate User ID & Password";
+  }
+});
+
+document.getElementById("copyCredsBtn")?.addEventListener("click", () => {
+  const c = window._lastGeneratedCreds;
+  if (!c) return;
+  navigator.clipboard?.writeText(`User ID: ${c.username}\nPassword: ${c.password}\nRole: ${c.role}`);
+  showToast("Credentials copied to clipboard", "info", 2000);
+});
+
+document.getElementById("switchToGenUserBtn")?.addEventListener("click", async () => {
+  const c = window._lastGeneratedCreds;
+  if (!c) return;
+  document.getElementById("loginUsername").value = c.username;
+  document.getElementById("loginPassword").value = c.password;
+  await performLogin(c.username, c.password);
 });
 
 // ── Mission Dispatch ──────────────────────────────────────────

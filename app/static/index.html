@@ -135,17 +135,30 @@
           <span class="dot muted" id="authDot"></span>
           <span class="mono" id="authName" style="font-size:12px">Signed out</span>
         </div>
-        <div id="authRole" style="font-size:12px;color:var(--ink-muted);margin-bottom:6px">Sign in to dispatch missions</div>
+        <div id="authRole" style="font-size:12px;color:var(--ink-muted);margin-bottom:6px">Sign in with your account or choose a role</div>
         <div id="permChips" class="perm-chips"></div>
-        <div class="auth-form">
-          <select id="rolePreset" aria-label="Select operator role" style="font-size:12px">
-            <option value="commander:polaris-cmd-2026">Commander · Full access</option>
-            <option value="logistics:polaris-log-2026">Logistics officer · Inventory</option>
-            <option value="researcher:polaris-res-2026">Field researcher · SAR</option>
-            <option value="auditor:polaris-aud-2026">Compliance auditor · Read</option>
-          </select>
-          <button id="loginBtn" class="btn btn-primary btn-full">Sign in</button>
-        </div>
+        <form id="loginForm" class="auth-form">
+          <label class="field">
+            <span>Quick fill class</span>
+            <select id="rolePreset" aria-label="Select operator role" style="font-size:12px">
+              <option value="admin:polaris-adm-2026">Admin · Full + User Management</option>
+              <option value="commander:polaris-cmd-2026" selected>Commander · Full Operations</option>
+              <option value="logistics:polaris-log-2026">Logistics Officer · Inventory</option>
+              <option value="researcher:polaris-res-2026">Field Researcher · Rescue</option>
+              <option value="auditor:polaris-aud-2026">Compliance Auditor · Read</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>User ID</span>
+            <input id="loginUsername" type="text" value="commander" placeholder="Enter user ID…" autocomplete="username" />
+          </label>
+          <label class="field">
+            <span>Password</span>
+            <input id="loginPassword" type="password" value="polaris-cmd-2026" placeholder="Enter password…" autocomplete="current-password" />
+          </label>
+          <button id="loginBtn" type="submit" class="btn btn-primary btn-full">Sign in</button>
+          <button id="logoutBtn" type="button" class="btn btn-sm btn-full hidden">Sign out</button>
+        </form>
       </div>
     </div>
   </header>
@@ -567,6 +580,61 @@
 
     <!-- ========= VIEW 4: TELEMETRY & GOVERNANCE ========= -->
     <section id="view-governance" class="view">
+      <!-- Admin User Management & AI Credential Generator (visible to admin role) -->
+      <div id="adminUserPanel" class="surface hidden">
+        <div class="surface-head">
+          <div>
+            <h2>Admin · User &amp; Access Management</h2>
+            <span class="meta">Create accounts for any role with AI-generated User ID &amp; cryptographic password</span>
+          </div>
+        </div>
+        <div class="surface-body" style="display:flex;flex-direction:column;gap:14px">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+            <label class="field" style="min-width:190px;flex:1">
+              <span>Role / Class</span>
+              <select id="genUserRole">
+                <option value="commander">Commander (Full Operations)</option>
+                <option value="logistics_officer">Logistics Officer (Inventory)</option>
+                <option value="field_researcher">Field Researcher (Rescue)</option>
+                <option value="auditor">Compliance Auditor (Read-only)</option>
+                <option value="admin">Admin (User Management)</option>
+              </select>
+            </label>
+            <label class="field" style="min-width:200px;flex:1">
+              <span>Operator Name (optional — AI can pick)</span>
+              <input id="genUserFullName" type="text" placeholder="Leave blank for AI-generated name…" />
+            </label>
+            <button id="genUserBtn" type="button" class="btn btn-accent">AI Generate User ID &amp; Password</button>
+          </div>
+
+          <div id="generatedCredsBox" class="surplus-hint hidden" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+            <div>
+              <strong>New Account Created:</strong>
+              <span class="mono" id="genCredsText"></span>
+            </div>
+            <div style="display:flex;gap:6px">
+              <button type="button" id="copyCredsBtn" class="btn btn-sm">Copy</button>
+              <button type="button" id="switchToGenUserBtn" class="btn btn-sm btn-primary">Sign in as this user</button>
+            </div>
+          </div>
+
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>User ID</th>
+                  <th>Name</th>
+                  <th>Role</th>
+                  <th>Created By</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="adminUsersBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <!-- KPI cards rendered by JS -->
       <div id="telemetryGrid" class="tel-grid"></div>
 

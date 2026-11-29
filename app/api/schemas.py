@@ -48,3 +48,8 @@ class IncidentCreateRequest(BaseModel):
     incident_type: str = Field(default="EMERGENCY_RESCUE")
     severity: str = Field(default="HIGH")
     description: str = Field(..., min_length=3, max_length=500)
+
+
+class GenerateUserRequest(BaseModel):
+    role: str = Field(default="logistics_officer")
+    full_name: str | None = Field(default=None, max_length=80)

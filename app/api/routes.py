@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import json as _json
+import re
+import secrets
+import string
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
 
+from app.agents.llm_client import llm_client
 from app.agents.orchestrator import broadcaster, orchestrator
 from app.api.schemas import (
     ApprovalDecisionRequest,
+    GenerateUserRequest,
     IncidentCreateRequest,
     LoginRequest,
     LoginResponse,
@@ -21,9 +27,11 @@ from app.core.security import (
     ROLE_PERMISSIONS,
     AuthenticatedUser,
     Permission,
+    Role,
     authenticate_user,
     create_access_token,
     get_current_user,
+    hash_password,
     require_permissions,
 )
 from app.core.telemetry import telemetry
@@ -180,6 +188,98 @@ async def reset_demo_endpoint(
 ) -> dict[str, Any]:
     state_store.reset_demo_state(actor=user.username)
     return {"status": "ok", "message": "Demo supplies and alerts reset to initial state."}
+
+
+@router.get("/api/admin/users")
+async def admin_list_users(
+    user: AuthenticatedUser = Depends(require_permissions(Permission.USER_ADMIN)),
+) -> dict[str, Any]:
+    return {"users": state_store.list_users()}
+
+
+@router.post("/api/admin/users/generate")
+async def admin_generate_user(
+    payload: GenerateUserRequest,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.USER_ADMIN)),
+) -> dict[str, Any]:
+    try:
+        target_role = Role(payload.role.strip().lower())
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid role '{payload.role}'. Choose from: {[r.value for r in Role]}",
+        ) from exc
+
+    role_prefix = target_role.value.split("_")[0][:4]
+    fallback_slug = f"{role_prefix}-{secrets.token_hex(2)}"
+    fallback_name = payload.full_name or f"Polar {target_role.value.replace('_', ' ').title()}"
+    fallback_json = _json.dumps({"username": fallback_slug, "full_name": fallback_name})
+
+    llm_res = await llm_client.complete(
+        system_prompt=(
+            "Generate a unique Antarctic operator callsign username (lowercase letters/digits/hyphens only, 5-14 chars) "
+            "and a realistic operator name. Reply strictly as JSON: {\"username\": \"...\", \"full_name\": \"...\"}."
+        ),
+        user_prompt=f"Role: {target_role.value}. Seed: {secrets.token_hex(3)}.",
+        fallback_summary=fallback_json,
+        temperature=0.8,
+        max_tokens=80,
+    )
+
+    parsed: dict[str, Any] = {}
+    try:
+        m = re.search(r"\{.*\}", llm_res.content, re.S)
+        if m:
+            parsed = _json.loads(m.group(0))
+    except Exception:
+        parsed = {}
+
+    raw_uname = str(parsed.get("username") or fallback_slug).lower()
+    clean_uname = re.sub(r"[^a-z0-9-]", "", raw_uname)[:14].strip("-") or fallback_slug
+    username = f"{clean_uname}-{secrets.token_hex(2)}"
+    full_name = (payload.full_name or str(parsed.get("full_name") or fallback_name)).strip()[:80]
+
+    alphabet = string.ascii_letters + string.digits + "!@#$%"
+    password = "".join(secrets.choice(alphabet) for _ in range(14))
+
+    created = state_store.create_user(
+        username=username,
+        full_name=full_name,
+        role=target_role.value,
+        password_hash=hash_password(password),
+        created_by=user.username,
+    )
+    state_store.append_audit(
+        user.username,
+        user.role.value,
+        "USER_GENERATED_AI",
+        username,
+        "SUCCESS",
+        f"Created {target_role.value} account via {llm_res.provider}",
+    )
+    return {
+        **created,
+        "password": password,
+        "generated_by": llm_res.provider,
+        "model": llm_res.model,
+    }
+
+
+@router.delete("/api/admin/users/{username}")
+async def admin_delete_user(
+    username: str,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.USER_ADMIN)),
+) -> dict[str, Any]:
+    if username.strip().lower() == user.username:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot delete your own active session.")
+    try:
+        deleted = state_store.delete_user(username)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"User '{username}' not found.")
+    state_store.append_audit(user.username, user.role.value, "USER_DELETED", username, "SUCCESS", "Deleted by admin")
+    return {"status": "deleted", "username": username}
 
 
 @router.get("/api/audit")
