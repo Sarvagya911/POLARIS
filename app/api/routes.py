@@ -15,6 +15,7 @@ from app.agents.llm_client import llm_client
 from app.agents.orchestrator import broadcaster, orchestrator
 from app.api.schemas import (
     ApprovalDecisionRequest,
+    CreateUserRequest,
     GenerateUserRequest,
     IncidentCreateRequest,
     LoginRequest,
@@ -195,6 +196,42 @@ async def admin_list_users(
     user: AuthenticatedUser = Depends(require_permissions(Permission.USER_ADMIN)),
 ) -> dict[str, Any]:
     return {"users": state_store.list_users()}
+
+
+@router.post("/api/admin/users")
+async def admin_create_user(
+    payload: CreateUserRequest,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.USER_ADMIN)),
+) -> dict[str, Any]:
+    try:
+        target_role = Role(payload.role.strip().lower())
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid role '{payload.role}'. Choose from: {[r.value for r in Role]}",
+        ) from exc
+
+    full_name = (payload.full_name or f"Polar {target_role.value.replace('_', ' ').title()}").strip()
+    try:
+        created = state_store.create_user(
+            username=payload.username,
+            full_name=full_name,
+            role=target_role.value,
+            password_hash=hash_password(payload.password),
+            created_by=user.username,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    state_store.append_audit(
+        user.username,
+        user.role.value,
+        "USER_CREATED_MANUAL",
+        created["username"],
+        "SUCCESS",
+        f"Created {target_role.value} account",
+    )
+    return {**created, "password": payload.password}
 
 
 @router.post("/api/admin/users/generate")

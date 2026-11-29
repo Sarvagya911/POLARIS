@@ -24,6 +24,27 @@
 <!-- Toast stack -->
 <div class="toast-stack" id="toastStack"></div>
 
+<!-- Agent Inspector Modal -->
+<div class="agent-modal-overlay" id="agentModalOverlay" role="dialog" aria-label="Specialist details">
+  <div class="agent-modal">
+    <div class="agent-modal-head">
+      <div>
+        <div class="mono" id="agentModalRole" style="font-size:11px;color:var(--ink-muted)"></div>
+        <h2 id="agentModalTitle" style="font-size:24px">Specialist Details</h2>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <span class="status-pill" id="agentModalStatus">Ready</span>
+        <button type="button" class="briefing-close" id="agentModalClose" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+    <p id="agentModalBody" style="font-size:14px;line-height:1.6;color:var(--ink-mid)"></p>
+    <div class="divider"></div>
+    <div class="mono" id="agentModalMeta" style="font-size:11px;color:var(--ink-muted)"></div>
+  </div>
+</div>
+
 <!-- Command Palette -->
 <div class="palette-overlay" id="commandPalette" role="dialog" aria-label="Command palette">
   <div class="palette-box">
@@ -69,6 +90,10 @@
       <button class="nav-item" data-view="governance" title="System Health &amp; Activity">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
         <span class="nav-label">System Health</span>
+      </button>
+      <button class="nav-item hidden" id="navAdminBtn" data-view="admin" title="Admin · Users &amp; Roles">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/></svg>
+        <span class="nav-label">Admin Users</span>
       </button>
     </nav>
 
@@ -181,6 +206,11 @@
         <div class="map-scale" aria-hidden="true">
           <div class="map-scale-bar"></div>
           <span class="map-scale-lbl" id="mapScaleLbl">500 km</span>
+        </div>
+        <div class="map-controls" aria-label="Map zoom controls">
+          <button type="button" class="map-ctrl-btn" id="mapZoomIn" title="Zoom in">+</button>
+          <button type="button" class="map-ctrl-btn" id="mapZoomOut" title="Zoom out">−</button>
+          <button type="button" class="map-ctrl-btn" id="mapZoomReset" title="Reset view">⌖</button>
         </div>
 
         <!-- Compass rose -->
@@ -580,61 +610,6 @@
 
     <!-- ========= VIEW 4: TELEMETRY & GOVERNANCE ========= -->
     <section id="view-governance" class="view">
-      <!-- Admin User Management & AI Credential Generator (visible to admin role) -->
-      <div id="adminUserPanel" class="surface hidden">
-        <div class="surface-head">
-          <div>
-            <h2>Admin · User &amp; Access Management</h2>
-            <span class="meta">Create accounts for any role with AI-generated User ID &amp; cryptographic password</span>
-          </div>
-        </div>
-        <div class="surface-body" style="display:flex;flex-direction:column;gap:14px">
-          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
-            <label class="field" style="min-width:190px;flex:1">
-              <span>Role / Class</span>
-              <select id="genUserRole">
-                <option value="commander">Commander (Full Operations)</option>
-                <option value="logistics_officer">Logistics Officer (Inventory)</option>
-                <option value="field_researcher">Field Researcher (Rescue)</option>
-                <option value="auditor">Compliance Auditor (Read-only)</option>
-                <option value="admin">Admin (User Management)</option>
-              </select>
-            </label>
-            <label class="field" style="min-width:200px;flex:1">
-              <span>Operator Name (optional — AI can pick)</span>
-              <input id="genUserFullName" type="text" placeholder="Leave blank for AI-generated name…" />
-            </label>
-            <button id="genUserBtn" type="button" class="btn btn-accent">AI Generate User ID &amp; Password</button>
-          </div>
-
-          <div id="generatedCredsBox" class="surplus-hint hidden" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-            <div>
-              <strong>New Account Created:</strong>
-              <span class="mono" id="genCredsText"></span>
-            </div>
-            <div style="display:flex;gap:6px">
-              <button type="button" id="copyCredsBtn" class="btn btn-sm">Copy</button>
-              <button type="button" id="switchToGenUserBtn" class="btn btn-sm btn-primary">Sign in as this user</button>
-            </div>
-          </div>
-
-          <div class="table-scroll">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>User ID</th>
-                  <th>Name</th>
-                  <th>Role</th>
-                  <th>Created By</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody id="adminUsersBody"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
       <!-- KPI cards rendered by JS -->
       <div id="telemetryGrid" class="tel-grid"></div>
 
@@ -670,6 +645,121 @@
                 <p>No audit events yet. Activity is logged as you interact.</p>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========= VIEW 5: ADMIN USER MANAGEMENT ========= -->
+    <section id="view-admin" class="view">
+      <div id="adminUserPanel" class="two-col">
+        <!-- Manual Create User -->
+        <div class="surface">
+          <div class="surface-head">
+            <div>
+              <h2>Create User ID Manually</h2>
+              <span class="meta">Set a custom User ID &amp; password for any role</span>
+            </div>
+          </div>
+          <div class="surface-body">
+            <form id="manualUserForm" class="dispatch-form">
+              <div class="field-row">
+                <label class="field">
+                  <span>User ID</span>
+                  <input id="manualUsername" type="text" placeholder="e.g. rohit-cmd" required />
+                </label>
+                <label class="field">
+                  <span>Role / Class</span>
+                  <select id="manualUserRole">
+                    <option value="commander">Commander (Full Operations)</option>
+                    <option value="logistics_officer">Logistics Officer (Inventory)</option>
+                    <option value="field_researcher">Field Researcher (Rescue)</option>
+                    <option value="auditor">Compliance Auditor (Read-only)</option>
+                    <option value="admin">Admin (User Management)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="field-row">
+                <label class="field">
+                  <span>Operator Name</span>
+                  <input id="manualFullName" type="text" placeholder="e.g. Rohit Sharma" />
+                </label>
+                <label class="field">
+                  <span>Password</span>
+                  <input id="manualPassword" type="password" placeholder="Min 6 characters…" required />
+                </label>
+              </div>
+              <button type="submit" id="manualCreateBtn" class="btn btn-primary btn-full">Create User Account</button>
+            </form>
+          </div>
+        </div>
+
+        <!-- AI Random User ID & Password Generator -->
+        <div class="surface">
+          <div class="surface-head">
+            <div>
+              <h2>AI User ID &amp; Password Generator</h2>
+              <span class="meta">Let AI generate a unique callsign User ID &amp; strong random password</span>
+            </div>
+          </div>
+          <div class="surface-body" style="display:flex;flex-direction:column;gap:10px">
+            <div class="field-row">
+              <label class="field">
+                <span>Role / Class</span>
+                <select id="genUserRole">
+                  <option value="commander">Commander (Full Operations)</option>
+                  <option value="logistics_officer">Logistics Officer (Inventory)</option>
+                  <option value="field_researcher">Field Researcher (Rescue)</option>
+                  <option value="auditor">Compliance Auditor (Read-only)</option>
+                  <option value="admin">Admin (User Management)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Operator Name (optional)</span>
+                <input id="genUserFullName" type="text" placeholder="Blank = AI picks name" />
+              </label>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button id="genUserBtn" type="button" class="btn btn-accent" style="flex:1">AI Generate User ID &amp; Password</button>
+              <button id="genAllRolesBtn" type="button" class="btn btn-sm">Generate 1 for Each Role</button>
+            </div>
+            <div id="generatedCredsBox" class="surplus-hint hidden" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <div>
+                <strong>New Account Ready:</strong>
+                <div class="mono" id="genCredsText" style="margin-top:2px"></div>
+              </div>
+              <div style="display:flex;gap:6px">
+                <button type="button" id="copyCredsBtn" class="btn btn-sm">Copy</button>
+                <button type="button" id="switchToGenUserBtn" class="btn btn-sm btn-primary">Sign in as this user</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Registered Users Directory -->
+      <div class="surface" style="margin-top:20px">
+        <div class="surface-head">
+          <div>
+            <h2>All Registered Accounts</h2>
+            <span class="meta">Stored in SQLite with salted PBKDF2 password hashes</span>
+          </div>
+          <button type="button" id="refreshUsersBtn" class="btn btn-sm">↻ Refresh</button>
+        </div>
+        <div class="surface-body">
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>User ID</th>
+                  <th>Name</th>
+                  <th>Role / Class</th>
+                  <th>Created By</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="adminUsersBody"></tbody>
+            </table>
           </div>
         </div>
       </div>

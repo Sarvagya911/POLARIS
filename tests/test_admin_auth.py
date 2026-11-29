@@ -62,6 +62,20 @@ class TestAdminAndAuth(unittest.TestCase):
         del_resp = self.client.delete(f"/api/admin/users/{created['username']}", headers=headers)
         self.assertEqual(del_resp.status_code, 200)
 
+    def test_admin_manual_create_user_and_login(self) -> None:
+        adm = self.client.post("/api/auth/login", json={"username": "admin", "password": "polaris-adm-2026"}).json()
+        headers = {"Authorization": f"Bearer {adm['access_token']}"}
+        resp = self.client.post(
+            "/api/admin/users",
+            headers=headers,
+            json={"username": "custom-op1", "password": "SecretPass123", "role": "field_researcher", "full_name": "Custom Researcher"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        login_res = self.client.post("/api/auth/login", json={"username": "custom-op1", "password": "SecretPass123"})
+        self.assertEqual(login_res.status_code, 200)
+        self.assertEqual(login_res.json()["role"], "field_researcher")
+        self.client.delete("/api/admin/users/custom-op1", headers=headers)
+
 
 if __name__ == "__main__":
     unittest.main()

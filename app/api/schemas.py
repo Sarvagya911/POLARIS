@@ -53,3 +53,10 @@ class IncidentCreateRequest(BaseModel):
 class GenerateUserRequest(BaseModel):
     role: str = Field(default="logistics_officer")
     full_name: str | None = Field(default=None, max_length=80)
+
+
+class CreateUserRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=32, pattern=r"^[a-zA-Z0-9_-]+$")
+    password: str = Field(..., min_length=6, max_length=128)
+    role: str = Field(default="logistics_officer")
+    full_name: str | None = Field(default=None, max_length=80)

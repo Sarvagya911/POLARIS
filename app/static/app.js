@@ -130,9 +130,41 @@ document.getElementById("quickSignInBtn")?.addEventListener("click", () => {
 });
 document.getElementById("paletteTrigger")?.addEventListener("click", () => openPalette());
 
-// Pipeline node expand/collapse
+// Pipeline node click -> open rich Agent Inspector Modal
+const AGENT_NAMES_MAP = {
+  ExpeditionPlanner: "Route Planner",
+  WeatherRiskAgent: "Weather & Risk",
+  InventoryAgent: "Supplies & Stock",
+  EmergencyCoordinator: "Rescue & Alerts",
+  SafetyComplianceAgent: "Safety Review",
+};
 document.querySelectorAll(".pipeline-node").forEach((node) => {
-  node.addEventListener("click", () => node.classList.toggle("expanded"));
+  node.addEventListener("click", () => {
+    const nameEl = node.querySelector(".node-name");
+    const agentId = nameEl?.id?.replace("card-", "") || "";
+    const title = nameEl?.textContent || AGENT_NAMES_MAP[agentId] || "Specialist";
+    const role  = node.querySelector(".node-role")?.textContent || "";
+    const body  = node.querySelector(".node-body")?.textContent || "";
+    const meta  = node.querySelector(".node-meta")?.textContent || "";
+    const pill  = node.querySelector(".status-pill");
+
+    document.getElementById("agentModalTitle").textContent = title;
+    document.getElementById("agentModalRole").textContent  = role;
+    document.getElementById("agentModalBody").textContent  = body;
+    document.getElementById("agentModalMeta").textContent  = meta;
+    const modalPill = document.getElementById("agentModalStatus");
+    if (pill && modalPill) {
+      modalPill.className = pill.className;
+      modalPill.textContent = pill.textContent;
+    }
+    document.getElementById("agentModalOverlay").classList.add("open");
+  });
+});
+document.getElementById("agentModalClose")?.addEventListener("click", () => {
+  document.getElementById("agentModalOverlay").classList.remove("open");
+});
+document.getElementById("agentModalOverlay")?.addEventListener("click", (e) => {
+  if (e.target.id === "agentModalOverlay") e.target.classList.remove("open");
 });
 
 // Re-open briefing sheet
@@ -464,9 +496,9 @@ function renderPolarMap() {
       const my = ((p1.y + p2.y) / 2).toFixed(1);
       html += `<circle cx="${mx}" cy="${my}" r="3" fill="#2ee8c0" opacity="0.7" filter="url(#glow-sm)"/>`;
     } else {
-      html += `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}"
+      html += `<line class="corridor-line" data-from="${esc(c.from)}" data-to="${esc(c.to)}" data-mode="${esc(c.mode)}" data-risk="${c.risk}" x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}"
         x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}"
-        stroke="#3a5a8a" stroke-width="1" stroke-opacity="0.5" stroke-dasharray="2 6"/>`;
+        stroke="#3a5a8a" stroke-width="1.2" stroke-opacity="0.52" stroke-dasharray="2 6"/>`;
     }
   });
 
@@ -517,11 +549,11 @@ function renderPolarMap() {
           stroke-width="1" stroke-opacity="0.4"/>`;
     }
 
-    // Warning pulse ring
-    let warnRing = "";
+    // Warning pulse + wind streaks for caution stations, subtle sonar for all stations
+    let warnRing = `<circle cx="${p.x}" cy="${p.y}" r="6" fill="none" stroke="${color}" stroke-width="1" class="sonar-ring"/>`;
     if (isWarn) {
-      warnRing = `<circle cx="${p.x}" cy="${p.y}" r="10" fill="none" stroke="#ffbd66"
-        stroke-width="1.5" stroke-opacity="0.5" class="route-flow"/>`;
+      warnRing += `<circle cx="${p.x}" cy="${p.y}" r="11" fill="none" stroke="#ffbd66" stroke-width="1.4" stroke-opacity="0.55" class="route-flow"/>`;
+      warnRing += `<path d="M${p.x - 16},${p.y - 9} Q${p.x - 4},${p.y - 13} ${p.x + 12},${p.y - 8} M${p.x - 12},${p.y + 10} Q${p.x + 2},${p.y + 7} ${p.x + 15},${p.y + 11}" fill="none" stroke="#ffbd66" stroke-width="1" stroke-opacity="0.45" stroke-dasharray="4 3" class="route-flow"/>`;
     }
 
     const tag = isOrig ? " (Start)" : isDest ? " (End)" : "";
@@ -546,6 +578,20 @@ function renderPolarMap() {
   });
 
   svg.innerHTML = html;
+
+  // Corridor hover tooltip
+  svg.querySelectorAll(".corridor-line").forEach((line) => {
+    line.addEventListener("mouseenter", (e) => {
+      document.getElementById("tooltipName").textContent =
+        `${friendlyName(line.dataset.from)} ↔ ${friendlyName(line.dataset.to)}`;
+      document.getElementById("tooltipStatus").textContent = line.dataset.mode.replace("_", " ");
+      document.getElementById("tooltipWind").textContent   = `Risk ${Math.round(Number(line.dataset.risk) * 100)}%`;
+      tooltip.style.left = `${e.clientX}px`;
+      tooltip.style.top  = `${e.clientY - 12}px`;
+      tooltip.classList.add("visible");
+    });
+    line.addEventListener("mouseleave", () => tooltip.classList.remove("visible"));
+  });
 
   // Station click handlers + tooltip
   const tooltip = document.getElementById("mapTooltip");
@@ -763,12 +809,15 @@ async function performLogin(username, password) {
   document.getElementById("logoutBtn")?.classList.remove("hidden");
 
   const isAdmin = (data.permissions || []).includes("users:admin");
-  document.getElementById("adminUserPanel")?.classList.toggle("hidden", !isAdmin);
+  document.getElementById("navAdminBtn")?.classList.toggle("hidden", !isAdmin);
 
   showToast(`Signed in as ${data.full_name}`, "success");
   appendCommsEntry("Security", "Session", `Authenticated as ${data.full_name} [${data.role}]`);
   await refreshAllState();
-  if (isAdmin) await refreshAdminUsers();
+  if (isAdmin) {
+    await refreshAdminUsers();
+    showToast("Admin Users tab unlocked in left sidebar", "info", 3500);
+  }
   runSopSearch("polar fuel reserve whiteout");
 }
 
@@ -797,7 +846,7 @@ document.getElementById("logoutBtn")?.addEventListener("click", () => {
   document.getElementById("permChips").innerHTML = "";
   document.getElementById("logoutBtn")?.classList.add("hidden");
   document.getElementById("quickSignInBtn")?.classList.remove("hidden");
-  document.getElementById("adminUserPanel")?.classList.add("hidden");
+  document.getElementById("navAdminBtn")?.classList.add("hidden");
   document.getElementById("avatarDropdown").classList.remove("open");
   showToast("Signed out", "info", 2000);
 });
@@ -872,6 +921,55 @@ document.getElementById("switchToGenUserBtn")?.addEventListener("click", async (
   document.getElementById("loginPassword").value = c.password;
   await performLogin(c.username, c.password);
 });
+
+document.getElementById("manualUserForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const username = document.getElementById("manualUsername").value.trim();
+  const role     = document.getElementById("manualUserRole").value;
+  const fullName = document.getElementById("manualFullName").value.trim() || null;
+  const password = document.getElementById("manualPassword").value;
+  try {
+    const res = await apiFetch("/api/admin/users", {
+      method: "POST",
+      body: JSON.stringify({ username, password, role, full_name: fullName }),
+    });
+    window._lastGeneratedCreds = res;
+    document.getElementById("generatedCredsBox")?.classList.remove("hidden");
+    document.getElementById("genCredsText").textContent =
+      `User ID: ${res.username}  |  Password: ${res.password}  |  Role: ${res.role}`;
+    document.getElementById("manualUserForm").reset();
+    showToast(`Created account '${res.username}' (${res.role})`, "success");
+    await refreshAdminUsers();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
+document.getElementById("genAllRolesBtn")?.addEventListener("click", async () => {
+  const roles = ["commander", "logistics_officer", "field_researcher", "auditor", "admin"];
+  const btn = document.getElementById("genAllRolesBtn");
+  btn.disabled = true;
+  btn.textContent = "Generating 5…";
+  try {
+    const results = await Promise.all(
+      roles.map((r) => apiFetch("/api/admin/users/generate", { method: "POST", body: JSON.stringify({ role: r }) }))
+    );
+    window._lastGeneratedCreds = results[0];
+    document.getElementById("generatedCredsBox")?.classList.remove("hidden");
+    document.getElementById("genCredsText").textContent = results
+      .map((u) => `${u.role}: ${u.username} / ${u.password}`)
+      .join("   •   ");
+    showToast("Generated 5 new accounts (1 per role)", "success");
+    await refreshAdminUsers();
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Generate 1 for Each Role";
+  }
+});
+
+document.getElementById("refreshUsersBtn")?.addEventListener("click", refreshAdminUsers);
 
 // ── Mission Dispatch ──────────────────────────────────────────
 document.getElementById("missionForm").addEventListener("submit", async (e) => {
@@ -1429,6 +1527,22 @@ document.getElementById("invViewToggle")?.addEventListener("click", () => {
     box.h = nh;
     applyBox();
   }, { passive: false });
+
+  function zoomBy(factor) {
+    const nw = Math.min(720, Math.max(220, box.w * factor));
+    const nh = (nw / baseBox.w) * baseBox.h;
+    box.x += (box.w - nw) / 2;
+    box.y += (box.h - nh) / 2;
+    box.w = nw;
+    box.h = nh;
+    applyBox();
+  }
+  document.getElementById("mapZoomIn")?.addEventListener("click", () => zoomBy(0.82));
+  document.getElementById("mapZoomOut")?.addEventListener("click", () => zoomBy(1.22));
+  document.getElementById("mapZoomReset")?.addEventListener("click", () => {
+    box = { ...baseBox };
+    applyBox();
+  });
 
   svg.addEventListener("mousedown", (e) => {
     if (e.target.closest(".station-node")) return;
