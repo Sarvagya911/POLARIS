@@ -468,6 +468,21 @@ function renderPolarMap() {
     }
   });
 
+  // Animated craft gliding along active route waypoints
+  if (activeRouteWaypoints.length >= 2) {
+    const pathPts = activeRouteWaypoints
+      .map((id) => coords[id])
+      .filter(Boolean)
+      .map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+      .join(" ");
+    if (pathPts) {
+      html += `
+        <circle r="4.5" fill="#f07058" stroke="#fff" stroke-width="1.2" filter="url(#glow)">
+          <animateMotion dur="3.2s" repeatCount="indefinite" path="${pathPts}" />
+        </circle>`;
+    }
+  }
+
   // ── Station label offsets ──
   const LABEL_OFFSETS = {
     "STN-BHARATI":    { dx: 16,  dy: 22,  anchor: "start" },
@@ -930,7 +945,11 @@ function renderApprovalsPanel(missionId, approvals) {
           method: "POST",
           body: JSON.stringify({ approval_id: btn.dataset.apr }),
         });
-        showToast("Action approved and executed", "success");
+        const r = res.approval?.result;
+        const msg = r && r.from_before !== undefined
+          ? `Moved ${r.quantity} ${friendlySku(r.sku)}: ${friendlyName(r.from_station)} (${r.from_before} → ${r.from_after}), ${friendlyName(r.to_station)} (${r.to_before} → ${r.to_after})`
+          : "Action approved and executed";
+        showToast(msg, "success", 5500);
         const updated = (window._lastMissionResult?.approvals || []).map((x) =>
           x.approval_id === btn.dataset.apr ? res.approval : x
         );

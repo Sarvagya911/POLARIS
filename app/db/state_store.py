@@ -379,6 +379,10 @@ class ExpeditionStateStore:
             rows = conn.execute("SELECT * FROM expeditions ORDER BY created_at DESC LIMIT 25").fetchall()
             return [dict(r) for r in rows]
 
+    def update_expedition_status(self, expedition_id: str, status: str) -> None:
+        with self._connect() as conn:
+            conn.execute("UPDATE expeditions SET status = ? WHERE id = ?", (status, expedition_id))
+
     def record_incident(
         self,
         incident_id: str,

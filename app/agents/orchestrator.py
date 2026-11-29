@@ -573,6 +573,7 @@ class PolarisOrchestrator:
         refreshed = [ApprovalRecord(**a) for a in state_store.get_mission_approvals(mission_id)]
         if not any(a.status == ApprovalStatus.PROPOSED for a in refreshed):
             self._transition(mission, MissionStatus.COMPLETED)
+            state_store.update_expedition_status(mission_id, MissionStatus.COMPLETED.value)
         await broadcaster.publish(
             "approval_executed",
             {"mission_id": mission_id, "approval_id": target.approval_id, "status": mission.status.value},
@@ -599,6 +600,7 @@ class PolarisOrchestrator:
         state_store.append_audit(user.username, user.role.value, "APPROVAL_REJECTED", mission_id, "DENIED", target.reason)
         if mission.status == MissionStatus.AWAITING_APPROVAL:
             self._transition(mission, MissionStatus.COMPLETED)
+            state_store.update_expedition_status(mission_id, MissionStatus.COMPLETED.value)
         return {"mission_id": mission_id, "status": mission.status.value, "approval": target.model_dump()}
 
     async def cancel_mission(self, mission_id: str, user: AuthenticatedUser, reason: str = "") -> dict[str, Any]:
@@ -608,6 +610,7 @@ class PolarisOrchestrator:
             raise ValueError(f"Mission {mission_id} not found")
         mission = Mission(**{k: v for k, v in raw.items() if k != "report"})
         self._transition(mission, MissionStatus.CANCELLED)
+        state_store.update_expedition_status(mission_id, MissionStatus.CANCELLED.value)
         state_store.append_audit(user.username, user.role.value, "MISSION_CANCELLED", mission_id, "CANCELLED", reason or "Cancelled by operator")
         return {"mission_id": mission_id, "status": mission.status.value}
 
