@@ -174,6 +174,14 @@ async def get_telemetry(
     return telemetry.snapshot()
 
 
+@router.post("/api/demo/reset")
+async def reset_demo_endpoint(
+    user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_WRITE)),
+) -> dict[str, Any]:
+    state_store.reset_demo_state(actor=user.username)
+    return {"status": "ok", "message": "Demo supplies and alerts reset to initial state."}
+
+
 @router.get("/api/audit")
 async def get_audit(
     limit: int = 50,

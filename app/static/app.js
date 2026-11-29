@@ -1322,6 +1322,16 @@ document.getElementById("invStationFilter").addEventListener("change", () => {
   if (window._cachedInventory) renderInventoryTable(window._cachedInventory, window._cachedLowStock || []);
 });
 document.getElementById("refreshInvBtn").addEventListener("click", refreshAllState);
+document.getElementById("resetDemoBtn")?.addEventListener("click", async () => {
+  if (!authToken) { showToast("Click 'Start Demo (Sign In)' first", "error"); return; }
+  try {
+    await apiFetch("/api/demo/reset", { method: "POST" });
+    showToast("Demo supplies reset — low-stock alerts restored", "success");
+    await refreshAllState();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
 document.getElementById("refreshGovBtn").addEventListener("click", refreshAllState);
 document.getElementById("originStation").addEventListener("change", () => { updateSelectionHud(); renderPolarMap(); });
 document.getElementById("destStation").addEventListener("change",   () => { updateSelectionHud(); renderPolarMap(); });

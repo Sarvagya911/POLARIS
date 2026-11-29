@@ -416,6 +416,27 @@ class ExpeditionStateStore:
             rows = conn.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
             return [dict(r) for r in rows]
 
+    def reset_demo_state(self, actor: str = "commander") -> None:
+        """Reset operational tables back to seeded demo data with low-stock alerts."""
+        with self._connect() as conn:
+            conn.executescript(
+                """
+                DELETE FROM inventory;
+                DELETE FROM personnel;
+                DELETE FROM expeditions;
+                DELETE FROM incidents;
+                DELETE FROM missions;
+                DELETE FROM mission_events;
+                DELETE FROM agent_findings;
+                DELETE FROM tool_executions;
+                DELETE FROM approvals;
+                DELETE FROM idempotency_keys;
+                DELETE FROM stations;
+                """
+            )
+        self._seed_initial_data()
+        self.append_audit(actor, "commander", "DEMO_RESET", "polaris_state.db", "SUCCESS", "Reset demo stations and low-stock items.")
+
     # ── Mission lifecycle persistence ─────────────────────────────
 
     def save_mission(self, mission_data: dict[str, Any], report_data: dict[str, Any] | None = None) -> None:
