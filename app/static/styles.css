@@ -372,15 +372,19 @@ h3 { font-size: var(--text-lg); }
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
-  backdrop-filter: blur(20px);
+  background: #f4f8fd;
+  border: 1px solid rgba(14,28,47,0.12);
   border-radius: var(--r-panel);
-  box-shadow: var(--glass-shadow);
-  min-width: 260px;
+  box-shadow: 0 16px 48px rgba(14,28,47,0.22);
+  min-width: 280px;
   padding: 16px;
   display: none;
-  z-index: var(--z-glass);
+  z-index: 120;
+}
+[data-theme="dark"] .avatar-dropdown {
+  background: #0f1d36;
+  border-color: rgba(255,255,255,0.14);
+  box-shadow: 0 16px 48px rgba(0,0,0,0.6);
 }
 .avatar-dropdown.open { display: block; }
 
