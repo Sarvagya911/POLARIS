@@ -122,12 +122,9 @@ document.addEventListener("click", () => {
   document.getElementById("avatarBtn").setAttribute("aria-expanded", "false");
 });
 
-// Quick Sign-In button & Palette trigger
+// Quick Sign-In button & Palette trigger (active only when backend demo_mode=true)
 document.getElementById("quickSignInBtn")?.addEventListener("click", () => {
-  document.getElementById("rolePreset").value = "commander:polaris-cmd-2026";
-  document.getElementById("loginUsername").value = "commander";
-  document.getElementById("loginPassword").value = "polaris-cmd-2026";
-  document.getElementById("loginForm").dispatchEvent(new Event("submit"));
+  performDemoLogin("commander").catch((err) => showToast(err.message, "error"));
 });
 document.getElementById("paletteTrigger")?.addEventListener("click", () => openPalette());
 
@@ -284,8 +281,11 @@ function renderPaletteItems(q) {
         switchView("operations");
         document.querySelector(`.preset-btn[data-preset="${item.preset}"]`)?.click();
       } else if (item.action === "login-commander") {
-        document.getElementById("rolePreset").value = "commander:polaris-cmd-2026";
-        document.getElementById("loginBtn").click();
+        if (window._demoModeEnabled) {
+          performDemoLogin("commander").catch((err) => showToast(err.message, "error"));
+        } else {
+          document.getElementById("avatarBtn")?.click();
+        }
       } else if (item.action === "theme") {
         document.getElementById("themeToggle").click();
       }
@@ -610,6 +610,36 @@ function renderPolarMap() {
     html += `<path d="${d} Z" fill="#cde8ff" fill-opacity=".14" stroke="#b0d8f8" stroke-opacity=".35" stroke-width="0.9" stroke-dasharray="3 2"/>`;
   });
 
+  // Geographic ice-shelf & basin labels
+  const GEO_LABELS = [
+    { lat: -80.5, lon: 175.0, text: "ROSS ICE SHELF" },
+    { lat: -78.2, lon: -48.0, text: "RONNE ICE SHELF" },
+    { lat: -70.6, lon: 69.2, text: "AMERY SHELF" },
+    { lat: -71.5, lon: -40.0, text: "WEDDELL SEA" },
+  ];
+  GEO_LABELS.forEach((g) => {
+    const gp = projectPolar(g.lat, g.lon);
+    html += `<text x="${gp.x.toFixed(1)}" y="${gp.y.toFixed(1)}" text-anchor="middle" fill="rgba(180,218,248,0.42)" font-size="7" font-family="JetBrains Mono, monospace" letter-spacing="1.2">${g.text}</text>`;
+  });
+
+  // Spatial Weather & Storm Intensity Overlays
+  if (showWeather && window._stationWeather) {
+    networkData.stations.forEach((s) => {
+      const w = window._stationWeather[s.id];
+      const p = coords[s.id];
+      if (!w || !p) return;
+      const wind = Number(w.wind_kmh || 0);
+      const radius = Math.min(44, Math.max(16, wind * 0.8));
+      const isStorm = wind >= 45 || w.flight_condition === "SEVERE_WHITEOUT";
+      const isCaution = !isStorm && (wind >= 30 || w.flight_condition === "CAUTION");
+      if (isStorm || isCaution) {
+        const sc = isStorm ? "#f07058" : "#ffbd66";
+        html += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${radius.toFixed(1)}" fill="${sc}" fill-opacity="${isStorm ? "0.14" : "0.09"}" stroke="${sc}" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="4 3"/>`;
+        html += `<text x="${(p.x + 12).toFixed(1)}" y="${(p.y + 15).toFixed(1)}" fill="${sc}" font-size="8" font-family="JetBrains Mono, monospace" font-weight="700">${Math.round(wind)} km/h</text>`;
+      }
+    });
+  }
+
   // ── Graticules ──
   [80, 75, 70, 65].forEach((latDeg) => {
     const radius = (90 - latDeg) * 6.8;
@@ -635,20 +665,23 @@ function renderPolarMap() {
     if (!p1 || !p2) return;
     const isActive = activeEdges.has(`${c.from}::${c.to}`);
     if (isActive) {
-      // Animated gradient route line
-      const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      // Hazard-colored active route leg based on endpoint weather
+      const wA = window._stationWeather?.[c.from];
+      const wB = window._stationWeather?.[c.to];
+      const maxLegWind = Math.max(Number(wA?.wind_kmh || 0), Number(wB?.wind_kmh || 0));
+      const legStroke = (showWeather && maxLegWind >= 45) ? "#f07058" : (showWeather && maxLegWind >= 30) ? "#ffbd66" : "#2ee8c0";
       html += `
         <line class="route-flow" x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}"
           x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}"
-          stroke="#2ee8c0" stroke-width="2.4" stroke-dasharray="8 5"
+          stroke="${legStroke}" stroke-width="2.4" stroke-dasharray="8 5"
           filter="url(#glow)" stroke-opacity="0.95"/>
         <line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}"
           x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}"
-          stroke="#2ee8c0" stroke-width="0.8" stroke-opacity="0.3"/>`;
+          stroke="${legStroke}" stroke-width="0.8" stroke-opacity="0.3"/>`;
       // Mid-point waypoint marker
       const mx = ((p1.x + p2.x) / 2).toFixed(1);
       const my = ((p1.y + p2.y) / 2).toFixed(1);
-      html += `<circle cx="${mx}" cy="${my}" r="3" fill="#2ee8c0" opacity="0.7" filter="url(#glow-sm)"/>`;
+      html += `<circle cx="${mx}" cy="${my}" r="3" fill="${legStroke}" opacity="0.75" filter="url(#glow-sm)"/>`;
     } else if (altEdges.has(`${c.from}::${c.to}`)) {
       html += `<line class="corridor-line" data-from="${esc(c.from)}" data-to="${esc(c.to)}" data-mode="alternative (${esc(c.mode)})" data-risk="${c.risk}" x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}"
         x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}"
@@ -938,17 +971,14 @@ function appendCommsEntry(sender, recipient, content, cls = "") {
 }
 
 // ── Authentication & Admin User Management ────────────────────
-document.getElementById("rolePreset").addEventListener("change", () => {
-  const [u, p] = document.getElementById("rolePreset").value.split(":");
-  document.getElementById("loginUsername").value = u || "";
-  document.getElementById("loginPassword").value = p || "";
+document.getElementById("rolePreset")?.addEventListener("change", () => {
+  const uname = document.getElementById("rolePreset").value;
+  if (uname && window._demoModeEnabled) {
+    performDemoLogin(uname).catch((err) => showToast(err.message, "error"));
+  }
 });
 
-async function performLogin(username, password) {
-  const data = await apiFetch("/api/auth/login", {
-    method: "POST",
-    body: JSON.stringify({ username, password }),
-  });
+function applyAuthenticatedSession(data) {
   authToken   = data.access_token;
   currentUser = data;
 
@@ -968,6 +998,25 @@ async function performLogin(username, password) {
   document.getElementById("navAdminBtn")?.classList.toggle("hidden", !isAdmin);
 
   showToast(`Signed in as ${data.full_name}`, "success");
+}
+
+async function performDemoLogin(username) {
+  const data = await apiFetch("/api/auth/demo-login", {
+    method: "POST",
+    body: JSON.stringify({ username }),
+  });
+  applyAuthenticatedSession(data);
+  connectWebSocket();
+  await refreshAllState();
+  return data;
+}
+
+async function performLogin(username, password) {
+  const data = await apiFetch("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+  applyAuthenticatedSession(data);
   appendCommsEntry("Security", "Session", `Authenticated as ${data.full_name} [${data.role}]`);
   connectWebSocket();
   await refreshAllState();
@@ -2024,15 +2073,90 @@ function renderAttentionStrip(state) {
   });
 }
 
-// Phase 3: Guided 3-step intake highlighting
+// Phase 5 (Phase 8): Genuine 3-Step Mission Wizard navigation & extraction
 function setIntakeStep(stepNum) {
   document.querySelectorAll("#intakeSteps .intake-step-pill").forEach((p) => {
     p.classList.toggle("active", Number(p.dataset.step) === stepNum);
   });
+  [1, 2, 3].forEach((n) => {
+    const pane = document.getElementById(`wizardStep${n}`);
+    if (pane) pane.classList.toggle("hidden", n !== stepNum);
+  });
+  if (stepNum === 3) {
+    renderWizardSummary();
+  }
 }
-document.getElementById("objective")?.addEventListener("input", () => setIntakeStep(1));
-["originStation", "destStation", "requiredSku", "requiredQty"].forEach((id) => {
-  document.getElementById(id)?.addEventListener("change", () => setIntakeStep(2));
+
+function extractDetailsFromObjective(text) {
+  const lower = (text || "").toLowerCase();
+  if (!lower) return;
+  const stnKeywords = [
+    ["bharati", "STN-BHARATI"],
+    ["maitri", "STN-MAITRI"],
+    ["mcmurdo", "STN-MCMURDO"],
+    ["rothera", "STN-ROTHERA"],
+    ["depot", "STN-DEPOT7"],
+    ["polar star", "VSL-POLARSTAR"],
+    ["polarstar", "VSL-POLARSTAR"],
+  ];
+  const found = [];
+  stnKeywords.forEach(([kw, sid]) => {
+    const idx = lower.indexOf(kw);
+    if (idx !== -1) found.push({ idx, sid });
+  });
+  found.sort((a, b) => a.idx - b.idx);
+  if (found.length >= 2) {
+    document.getElementById("originStation").value = found[0].sid;
+    document.getElementById("destStation").value = found[1].sid;
+  } else if (found.length === 1 && found[0].sid !== document.getElementById("originStation").value) {
+    document.getElementById("destStation").value = found[0].sid;
+  }
+  if (/fuel|jet-a1|diesel/.test(lower)) document.getElementById("requiredSku").value = "FUEL-JET-A1";
+  else if (/med|trauma|kit|hypotherm/.test(lower)) document.getElementById("requiredSku").value = "MED-TRAUMA-KIT";
+  else if (/ration|food/.test(lower)) document.getElementById("requiredSku").value = "RAT-HIGHCAL";
+  else if (/comms|sat|iridium/.test(lower)) document.getElementById("requiredSku").value = "SAT-COMMS-RIG";
+
+  const qtyMatch = lower.match(/\b(\d{1,6})\b/);
+  if (qtyMatch && Number(qtyMatch[1]) > 0) {
+    document.getElementById("requiredQty").value = Number(qtyMatch[1]);
+  }
+  if (/storm|whiteout|rescue|emergency|urgent|medevac/.test(lower)) {
+    document.getElementById("isEmergency").checked = true;
+  }
+  updateSelectionHud();
+  renderPolarMap();
+}
+
+function renderWizardSummary() {
+  const el = document.getElementById("wizardSummaryCard");
+  if (!el) return;
+  const orig = friendlyName(document.getElementById("originStation").value);
+  const dest = friendlyName(document.getElementById("destStation").value);
+  const sku = document.getElementById("requiredSku").value;
+  const qty = Number(document.getElementById("requiredQty").value || 0);
+  const mode = document.getElementById("vehicleMode")?.selectedOptions?.[0]?.textContent || "Standard corridor";
+  const doMove = document.getElementById("executeTransfer").checked;
+  const isEmg = document.getElementById("isEmergency").checked;
+  const isDry = document.getElementById("dryRunMode")?.checked;
+  el.innerHTML =
+    `<div><strong>Route:</strong> ${esc(orig)} → ${esc(dest)}</div>` +
+    `<div><strong>Transport:</strong> ${esc(mode)}</div>` +
+    `<div><strong>Supplies:</strong> ${sku ? `${qty} × ${esc(friendlySku(sku))}` : "Route & weather check only"}</div>` +
+    `<div><strong>Flags:</strong> ${isDry ? "Simulation (Dry run)" : (doMove ? "Approval-gated stock move" : "Read-only assessment")}${isEmg ? " · Urgent Emergency" : ""}</div>`;
+}
+
+document.querySelectorAll("#intakeSteps .intake-step-pill").forEach((pill) => {
+  pill.addEventListener("click", () => setIntakeStep(Number(pill.dataset.step)));
+});
+document.getElementById("wizardNext1")?.addEventListener("click", () => {
+  extractDetailsFromObjective(document.getElementById("objective").value);
+  setIntakeStep(2);
+});
+document.getElementById("wizardBack2")?.addEventListener("click", () => setIntakeStep(1));
+document.getElementById("wizardNext2")?.addEventListener("click", () => setIntakeStep(3));
+document.getElementById("wizardBack3")?.addEventListener("click", () => setIntakeStep(2));
+document.querySelectorAll(".preset-btn").forEach((b) => {
+  b.addEventListener("click", () => setIntakeStep(2));
 });
 document.getElementById("missionForm")?.addEventListener("submit", () => setIntakeStep(3));
 
@@ -2074,6 +2198,14 @@ async function bootstrap() {
     ]);
     document.getElementById("engineBadge").textContent =
       `${health.llm_provider.toUpperCase()} · ${health.llm_model}`;
+    window._demoModeEnabled = Boolean(health.demo_mode);
+    if (window._demoModeEnabled) {
+      document.getElementById("quickSignInBtn")?.classList.remove("hidden");
+      document.getElementById("rolePresetField")?.classList.remove("hidden");
+    } else {
+      document.getElementById("quickSignInBtn")?.remove();
+      document.getElementById("rolePresetField")?.remove();
+    }
     networkData = net;
     renderPolarMap();
     updateSelectionHud();

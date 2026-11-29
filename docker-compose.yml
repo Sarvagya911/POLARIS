@@ -10,6 +10,8 @@ services:
       - polaris_data:/app/data
     environment:
       - POLARIS_DB_PATH=/app/data/polaris_state.db
+      - POLARIS_ENV=${POLARIS_ENV:-production}
+      - DEMO_MODE=${DEMO_MODE:-false}
     restart: unless-stopped
 
 volumes:

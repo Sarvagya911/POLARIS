@@ -138,8 +138,8 @@
       <kbd>Ctrl+K</kbd>
     </button>
 
-    <!-- Quick 1-click sign-in when signed out -->
-    <button class="quick-signin-btn" id="quickSignInBtn" type="button" title="One-click demo sign in">
+    <!-- Quick 1-click sign-in when signed out (only visible in DEMO_MODE) -->
+    <button class="quick-signin-btn hidden" id="quickSignInBtn" type="button" title="One-click demo sign in">
       Start Demo (Sign In)
     </button>
 
@@ -163,14 +163,14 @@
         <div id="authRole" style="font-size:12px;color:var(--ink-muted);margin-bottom:6px">Sign in with your account or choose a role</div>
         <div id="permChips" class="perm-chips"></div>
         <form id="loginForm" class="auth-form">
-          <label class="field">
-            <span>Quick fill class</span>
+          <label class="field hidden" id="rolePresetField">
+            <span>Demo role (Dev only)</span>
             <select id="rolePreset" aria-label="Select operator role" style="font-size:12px">
-              <option value="admin:polaris-adm-2026">Admin · Full + User Management</option>
-              <option value="commander:polaris-cmd-2026" selected>Commander · Full Operations</option>
-              <option value="logistics:polaris-log-2026">Logistics Officer · Inventory</option>
-              <option value="researcher:polaris-res-2026">Field Researcher · Rescue</option>
-              <option value="auditor:polaris-aud-2026">Compliance Auditor · Read</option>
+              <option value="admin">Admin · Full + User Management</option>
+              <option value="commander" selected>Commander · Full Operations</option>
+              <option value="logistics">Logistics Officer · Inventory</option>
+              <option value="researcher">Field Researcher · Rescue</option>
+              <option value="auditor">Compliance Auditor · Read</option>
             </select>
           </label>
           <label class="field">
@@ -310,106 +310,125 @@
 
             <form id="missionForm" class="dispatch-form">
               <div class="intake-steps" id="intakeSteps">
-                <span class="intake-step-pill active" data-step="1">1. Describe</span>
-                <span class="intake-step-pill" data-step="2">2. Review</span>
-                <span class="intake-step-pill" data-step="3">3. Assess</span>
+                <button type="button" class="intake-step-pill active" data-step="1">1. Describe</button>
+                <button type="button" class="intake-step-pill" data-step="2">2. Review</button>
+                <button type="button" class="intake-step-pill" data-step="3">3. Confirm</button>
               </div>
 
-              <label class="field">
-                <span>What do you need done?</span>
-                <textarea id="objective" rows="2" placeholder="Example: Send 3 medical kits from Bharati to Depot 7…"></textarea>
-              </label>
-
-              <div id="surplusHint" class="surplus-hint hidden"></div>
-
-              <div class="field-row">
+              <!-- Step 1: Describe Mission -->
+              <div id="wizardStep1" class="wizard-pane" style="display:flex;flex-direction:column;gap:8px">
                 <label class="field">
-                  <span>From</span>
-                  <select id="originStation">
-                    <option value="STN-BHARATI">Bharati Station</option>
-                    <option value="STN-MCMURDO">McMurdo Hub</option>
-                    <option value="VSL-POLARSTAR">Polar Star Ship</option>
-                    <option value="STN-MAITRI">Maitri Station</option>
-                    <option value="STN-ROTHERA">Rothera Base</option>
-                    <option value="STN-DEPOT7">Depot 7</option>
-                  </select>
+                  <span>What do you need done?</span>
+                  <textarea id="objective" rows="3" placeholder="Example: Send 3 medical kits from Bharati to Depot 7…"></textarea>
                 </label>
-                <label class="field">
-                  <span>To</span>
-                  <select id="destStation">
-                    <option value="STN-DEPOT7">Depot 7</option>
-                    <option value="STN-MAITRI">Maitri Station</option>
-                    <option value="STN-BHARATI">Bharati Station</option>
-                    <option value="STN-ROTHERA">Rothera Base</option>
-                    <option value="STN-MCMURDO">McMurdo Hub</option>
-                    <option value="VSL-POLARSTAR">Polar Star Ship</option>
-                  </select>
-                </label>
+                <div style="font-size:11px;color:var(--ink-muted)">Describe the trip in plain English — we'll extract stations, supplies, and urgency on the next step.</div>
+                <button type="button" id="wizardNext1" class="btn btn-primary btn-full">Next: Review details →</button>
               </div>
 
-              <div class="field-row">
-                <label class="field">
-                  <span>Supply item</span>
-                  <select id="requiredSku">
-                    <option value="">Just check route</option>
-                    <option value="FUEL-JET-A1">Aviation Fuel (Jet-A1)</option>
-                    <option value="MED-TRAUMA-KIT">Medical Trauma Kits</option>
-                    <option value="RAT-HIGHCAL">Polar Food Rations</option>
-                    <option value="SAT-COMMS-RIG">Satellite Comms Rig</option>
-                  </select>
+              <!-- Step 2: Review Extracted Details & Options -->
+              <div id="wizardStep2" class="wizard-pane hidden" style="display:flex;flex-direction:column;gap:8px">
+                <div id="surplusHint" class="surplus-hint hidden"></div>
+
+                <div class="field-row">
+                  <label class="field">
+                    <span>From</span>
+                    <select id="originStation">
+                      <option value="STN-BHARATI">Bharati Station</option>
+                      <option value="STN-MCMURDO">McMurdo Hub</option>
+                      <option value="VSL-POLARSTAR">Polar Star Ship</option>
+                      <option value="STN-MAITRI">Maitri Station</option>
+                      <option value="STN-ROTHERA">Rothera Base</option>
+                      <option value="STN-DEPOT7">Depot 7</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>To</span>
+                    <select id="destStation">
+                      <option value="STN-DEPOT7">Depot 7</option>
+                      <option value="STN-MAITRI">Maitri Station</option>
+                      <option value="STN-BHARATI">Bharati Station</option>
+                      <option value="STN-ROTHERA">Rothera Base</option>
+                      <option value="STN-MCMURDO">McMurdo Hub</option>
+                      <option value="VSL-POLARSTAR">Polar Star Ship</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="field-row">
+                  <label class="field">
+                    <span>Supply item</span>
+                    <select id="requiredSku">
+                      <option value="">Just check route</option>
+                      <option value="FUEL-JET-A1">Aviation Fuel (Jet-A1)</option>
+                      <option value="MED-TRAUMA-KIT">Medical Trauma Kits</option>
+                      <option value="RAT-HIGHCAL">Polar Food Rations</option>
+                      <option value="SAT-COMMS-RIG">Satellite Comms Rig</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Amount</span>
+                    <input id="requiredQty" type="number" min="0" value="0" />
+                  </label>
+                </div>
+
+                <div class="field-row" style="align-items:end">
+                  <label class="field" style="flex:1">
+                    <span>Transport mode</span>
+                    <select id="vehicleMode">
+                      <option value="">Standard corridor</option>
+                      <option value="overland_tracked">Tracked Snowcat (38 km/h)</option>
+                      <option value="air_helicopter">Polar Helicopter (210 km/h · Helipad)</option>
+                      <option value="fixed_wing">Twin Otter Ski-Plane (280 km/h)</option>
+                      <option value="heavy_airlift">Heavy Airlift C-130 (480 km/h)</option>
+                      <option value="icebreaker_sea">Icebreaker Vessel (26 km/h)</option>
+                    </select>
+                  </label>
+                  <button type="button" id="simTransferBtn" class="btn btn-sm" title="Preview stock impact without saving" style="height:34px">Simulate impact</button>
+                </div>
+
+                <!-- Toggle switches -->
+                <label class="toggle-item">
+                  <input type="checkbox" id="executeTransfer" />
+                  <span class="toggle-track"></span>
+                  <span class="toggle-text">
+                    <strong>Update stock counts</strong>
+                    Actually move these supplies in the database
+                  </span>
                 </label>
-                <label class="field">
-                  <span>Amount</span>
-                  <input id="requiredQty" type="number" min="0" value="0" />
+                <label class="toggle-item">
+                  <input type="checkbox" id="isEmergency" />
+                  <span class="toggle-track"></span>
+                  <span class="toggle-text">
+                    <strong>Urgent rescue / storm alert</strong>
+                    Mark this as a high-priority emergency trip
+                  </span>
                 </label>
+                <label class="toggle-item">
+                  <input type="checkbox" id="dryRunMode" />
+                  <span class="toggle-track"></span>
+                  <span class="toggle-text">
+                    <strong>Simulation mode (Dry run)</strong>
+                    Preview 5 specialists &amp; route without saving changes
+                  </span>
+                </label>
+
+                <div class="field-row">
+                  <button type="button" id="wizardBack2" class="btn btn-sm" style="flex:1">← Back</button>
+                  <button type="button" id="wizardNext2" class="btn btn-primary" style="flex:2">Next: Confirm →</button>
+                </div>
               </div>
 
-              <div class="field-row" style="align-items:end">
-                <label class="field" style="flex:1">
-                  <span>Transport mode</span>
-                  <select id="vehicleMode">
-                    <option value="">Standard corridor</option>
-                    <option value="overland_tracked">Tracked Snowcat (38 km/h)</option>
-                    <option value="air_helicopter">Polar Helicopter (210 km/h · Helipad)</option>
-                    <option value="fixed_wing">Twin Otter Ski-Plane (280 km/h)</option>
-                    <option value="heavy_airlift">Heavy Airlift C-130 (480 km/h)</option>
-                    <option value="icebreaker_sea">Icebreaker Vessel (26 km/h)</option>
-                  </select>
-                </label>
-                <button type="button" id="simTransferBtn" class="btn btn-sm" title="Preview stock impact without saving" style="height:34px">Simulate impact</button>
+              <!-- Step 3: Confirm & Run Assessment -->
+              <div id="wizardStep3" class="wizard-pane hidden" style="display:flex;flex-direction:column;gap:10px">
+                <div id="wizardSummaryCard" style="padding:10px 12px;border-radius:10px;background:rgba(46,232,192,0.08);border:1px solid rgba(46,232,192,0.28);font-size:12px;line-height:1.55"></div>
+                <div id="dispatchError" class="inline-alert hidden"></div>
+                <div class="field-row">
+                  <button type="button" id="wizardBack3" class="btn btn-sm" style="flex:1">← Back</button>
+                  <button id="launchBtn" type="submit" class="btn btn-accent" style="flex:2">
+                    Plan &amp; send now
+                  </button>
+                </div>
               </div>
-
-              <!-- Toggle switches -->
-              <label class="toggle-item">
-                <input type="checkbox" id="executeTransfer" />
-                <span class="toggle-track"></span>
-                <span class="toggle-text">
-                  <strong>Update stock counts</strong>
-                  Actually move these supplies in the database
-                </span>
-              </label>
-              <label class="toggle-item">
-                <input type="checkbox" id="isEmergency" />
-                <span class="toggle-track"></span>
-                <span class="toggle-text">
-                  <strong>Urgent rescue / storm alert</strong>
-                  Mark this as a high-priority emergency trip
-                </span>
-              </label>
-              <label class="toggle-item">
-                <input type="checkbox" id="dryRunMode" />
-                <span class="toggle-track"></span>
-                <span class="toggle-text">
-                  <strong>Simulation mode (Dry run)</strong>
-                  Preview 5 specialists &amp; route without saving changes
-                </span>
-              </label>
-
-              <div id="dispatchError" class="inline-alert hidden"></div>
-
-              <button id="launchBtn" type="submit" class="btn btn-accent btn-full">
-                Plan &amp; send now
-              </button>
             </form>
           </div>
         </div>

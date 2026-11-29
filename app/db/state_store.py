@@ -737,9 +737,21 @@ class ExpeditionStateStore:
             ).fetchall()
             return [json.loads(r["approval_json"]) for r in rows]
 
+    def claim_approval(self, approval_id: str, new_status: str = "EXECUTING") -> bool:
+        """Atomically transition a PROPOSED approval to `new_status` to prevent concurrent double-execution."""
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE approvals SET status = ? WHERE approval_id = ? AND status = 'PROPOSED'",
+                (new_status, approval_id),
+            )
+            return cur.rowcount == 1
+
     # ── User Management ───────────────────────────────────────────
 
     def _seed_default_users(self) -> None:
+        from app.config import settings
+        if not settings.demo_mode or settings.polaris_env == "production":
+            return
         from app.core.security import hash_password
 
         defaults = [

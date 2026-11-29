@@ -102,6 +102,8 @@ class ExpeditionPlannerAgent(SpecialistAgent):
                     origin,
                     destination,
                     k=3,
+                    avoid_edges=avoid_edges,
+                    vehicle_mode=vehicle_mode,
                     tool_traces=tool_traces,
                 )
                 fuel_est = await self.invoke_tool(

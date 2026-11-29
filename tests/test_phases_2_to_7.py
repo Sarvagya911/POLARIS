@@ -82,13 +82,13 @@ class TestPhases2To6(unittest.TestCase):
             self.assertEqual(patch_res.json()["incident"]["status"], next_status)
 
     def test_phase5_vehicle_mode_and_72h_weather_and_stock_forecast(self) -> None:
-        route = compute_optimal_route("STN-BHARATI", "STN-DEPOT7", vehicle_mode="air_helicopter")
+        with self.assertRaises(ValueError):
+            compute_optimal_route("STN-BHARATI", "STN-DEPOT7", vehicle_mode="air_helicopter")
+
+        route = compute_optimal_route("STN-BHARATI", "STN-MAITRI", vehicle_mode="air_helicopter")
         self.assertEqual(route["vehicle_mode"], "air_helicopter")
         self.assertGreater(route["estimated_hours"], 0)
-        self.assertTrue(
-            any("STN-DEPOT7" in r for r in route["mode_restrictions"]),
-            f"Expected helipad restriction for STN-DEPOT7, got {route['mode_restrictions']}",
-        )
+        self.assertIn("VSL-POLARSTAR", route["waypoints"])
 
         wx = self.client.get("/api/weather/STN-BHARATI?hours=72")
         self.assertEqual(wx.status_code, 200)

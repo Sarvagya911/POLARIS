@@ -194,6 +194,9 @@ def authenticate_user(username: str, password: str) -> AuthenticatedUser | None:
             role=Role(db_user["role"]),
         )
 
+    if not settings.demo_mode or settings.polaris_env == "production":
+        return None
+
     record = DEMO_USERS.get(uname)
     if not record or not verify_password(password, record["password_hash"]):
         return None

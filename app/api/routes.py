@@ -50,11 +50,20 @@ from app.tools.mapping_api import POLAR_CORRIDORS, VEHICLE_PROFILES, fetch_polar
 router = APIRouter()
 
 
+def _has_broad_mission_access(user: AuthenticatedUser) -> bool:
+    return user.role in (Role.ADMIN, Role.COMMANDER, Role.AUDITOR) or user.has_permission(Permission.AUDIT_READ)
+
+
+def _can_access_mission(user: AuthenticatedUser, mission: dict[str, Any]) -> bool:
+    return _has_broad_mission_access(user) or mission.get("created_by") == user.username
+
+
 @router.get("/api/health")
 async def health() -> dict[str, Any]:
     return {
         "status": "ok",
         "service": "POLARIS",
+        "demo_mode": bool(settings.demo_mode and settings.polaris_env != "production"),
         "tools_registered": len(orchestrator.kernel.list_tools()),
         "llm_provider": settings.llm_provider if settings.is_live_llm_enabled else "offline",
         "llm_model": settings.llm_model if settings.is_live_llm_enabled else "polaris-rule-synth-v1",
@@ -115,6 +124,31 @@ async def login(payload: LoginRequest) -> LoginResponse:
         username=user.username,
         full_name=user.full_name,
         role=user.role.value,
+        permissions=perms,
+    )
+
+
+@router.post("/api/auth/demo-login", response_model=LoginResponse)
+async def demo_login(payload: dict[str, Any] | None = None) -> LoginResponse:
+    if not settings.demo_mode or settings.polaris_env == "production":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo login is disabled when DEMO_MODE is off or in production.",
+        )
+    from app.core.security import DEMO_USERS
+    uname = str((payload or {}).get("username") or "commander").strip().lower()
+    record = DEMO_USERS.get(uname)
+    if not record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown demo role.")
+    role = Role(record["role"])
+    token = create_access_token(uname, record["name"], role)
+    state_store.append_audit(uname, role.value, "DEMO_LOGIN_SUCCESS", "auth", "SUCCESS", "Demo token issued")
+    perms = sorted(p.value for p in ROLE_PERMISSIONS.get(role, set()))
+    return LoginResponse(
+        access_token=token,
+        username=uname,
+        full_name=record["name"],
+        role=role.value,
         permissions=perms,
     )
 
@@ -408,15 +442,16 @@ async def list_missions_endpoint(
     q: str | None = None,
     user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_READ)),
 ) -> dict[str, Any]:
-    return {
-        "missions": state_store.list_missions(
-            limit=min(100, limit),
-            status_filter=status_filter,
-            station=station,
-            safety_verdict=safety_verdict,
-            q=q,
-        )
-    }
+    missions = state_store.list_missions(
+        limit=min(100, limit),
+        status_filter=status_filter,
+        station=station,
+        safety_verdict=safety_verdict,
+        q=q,
+    )
+    if not _has_broad_mission_access(user):
+        missions = [m for m in missions if _can_access_mission(user, m)]
+    return {"missions": missions}
 
 
 @router.get("/api/missions/{mission_id}/report.html", response_class=HTMLResponse)
@@ -427,6 +462,8 @@ async def mission_report_html(
     mission = state_store.get_mission(mission_id)
     if not mission:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Mission {mission_id} not found")
+    if not _can_access_mission(user, mission):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to access this mission report.")
     rep = mission.get("report") or {}
     findings = state_store.get_mission_findings(mission_id)
     approvals = state_store.get_mission_approvals(mission_id)
@@ -490,6 +527,8 @@ async def get_mission_endpoint(
     mission = state_store.get_mission(mission_id)
     if not mission:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Mission {mission_id} not found")
+    if not _can_access_mission(user, mission):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to access this mission.")
     return {
         "mission": mission,
         "findings": state_store.get_mission_findings(mission_id),
@@ -505,6 +544,11 @@ async def get_mission_events_endpoint(
     since_event_id: str | None = None,
     user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_READ)),
 ) -> dict[str, Any]:
+    mission = state_store.get_mission(mission_id)
+    if not mission:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Mission {mission_id} not found")
+    if not _can_access_mission(user, mission):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized to access mission events.")
     return {"mission_id": mission_id, "events": state_store.get_mission_events(mission_id, since_event_id=since_event_id)}
 
 
@@ -759,6 +803,11 @@ async def websocket_events(websocket: WebSocket) -> None:
         while True:
             try:
                 event = await asyncio.wait_for(queue.get(), timeout=25.0)
+                mid = event.get("mission_id") or (event.get("payload") or {}).get("mission_id")
+                if mid and not _has_broad_mission_access(user):
+                    m = state_store.get_mission(str(mid))
+                    if not m or not _can_access_mission(user, m):
+                        continue
                 await websocket.send_json(event)
             except asyncio.TimeoutError:
                 await websocket.send_json({"event": "heartbeat", "payload": {}})

@@ -40,19 +40,48 @@ POLAR_CORRIDORS: list[tuple[str, str, str, float]] = [
 ]
 
 
-def _build_polar_graph(avoid_edges: set[tuple[str, str]] | None = None) -> nx.Graph:
+def _build_constrained_graph(
+    avoid_edges: set[tuple[str, str]] | None = None,
+    vehicle_mode: str | None = None,
+) -> tuple[nx.Graph, list[str]]:
     stations = {s["id"]: s for s in state_store.get_stations()}
     graph = nx.Graph()
     for sid, s in stations.items():
         graph.add_node(sid, **s)
     avoid = avoid_edges or set()
+    profile = VEHICLE_PROFILES.get(vehicle_mode or "", None)
+    allowed_modes: set[str] | None = set(profile["allowed_corridor_modes"]) if profile else None
+    excluded_reasons: list[str] = []
+
     for a, b, mode, risk in POLAR_CORRIDORS:
         if (a, b) in avoid or (b, a) in avoid:
+            excluded_reasons.append(f"Corridor {a}<->{b} ({mode}) closed due to weather/safety avoidances.")
             continue
-        if a in stations and b in stations:
-            dist = haversine_km(stations[a]["lat"], stations[a]["lon"], stations[b]["lat"], stations[b]["lon"])
-            weight = round(dist * (1.0 + risk), 1)
-            graph.add_edge(a, b, distance_km=dist, mode=mode, risk=risk, weight=weight)
+        if a not in stations or b not in stations:
+            continue
+        if allowed_modes is not None and mode not in allowed_modes:
+            excluded_reasons.append(
+                f"Corridor {a}<->{b} ({mode}) incompatible with {profile['label']}."
+            )
+            continue
+        if profile and profile.get("requires_helipad"):
+            missing_hp = [sid for sid in (a, b) if not stations[sid].get("helipad")]
+            if missing_hp:
+                excluded_reasons.append(
+                    f"Corridor {a}<->{b} excluded for {profile['label']}: {', '.join(missing_hp)} lacks certified helipad."
+                )
+                continue
+        dist = haversine_km(stations[a]["lat"], stations[a]["lon"], stations[b]["lat"], stations[b]["lon"])
+        weight = round(dist * (1.0 + risk), 1)
+        graph.add_edge(a, b, distance_km=dist, mode=mode, risk=risk, weight=weight)
+    return graph, excluded_reasons
+
+
+def _build_polar_graph(
+    avoid_edges: set[tuple[str, str]] | None = None,
+    vehicle_mode: str | None = None,
+) -> nx.Graph:
+    graph, _ = _build_constrained_graph(avoid_edges=avoid_edges, vehicle_mode=vehicle_mode)
     return graph
 
 
@@ -85,6 +114,7 @@ VEHICLE_PROFILES: dict[str, dict[str, Any]] = {
         "fuel_per_km": 4.2,
         "requires_helipad": False,
         "max_wind_kmh": 75.0,
+        "allowed_corridor_modes": ["overland_tracked"],
     },
     "air_helicopter": {
         "label": "Light Polar Helicopter",
@@ -92,6 +122,7 @@ VEHICLE_PROFILES: dict[str, dict[str, Any]] = {
         "fuel_per_km": 2.9,
         "requires_helipad": True,
         "max_wind_kmh": 45.0,
+        "allowed_corridor_modes": ["air_helicopter", "overland_tracked"],
     },
     "fixed_wing": {
         "label": "Twin Otter Ski-Plane",
@@ -99,6 +130,7 @@ VEHICLE_PROFILES: dict[str, dict[str, Any]] = {
         "fuel_per_km": 3.4,
         "requires_helipad": False,
         "max_wind_kmh": 55.0,
+        "allowed_corridor_modes": ["fixed_wing", "overland_tracked", "air_helicopter"],
     },
     "heavy_airlift": {
         "label": "Heavy Polar Airlift (C-130)",
@@ -106,6 +138,7 @@ VEHICLE_PROFILES: dict[str, dict[str, Any]] = {
         "fuel_per_km": 9.5,
         "requires_helipad": False,
         "max_wind_kmh": 65.0,
+        "allowed_corridor_modes": ["heavy_airlift", "fixed_wing"],
     },
     "icebreaker_sea": {
         "label": "Icebreaker Vessel",
@@ -113,6 +146,7 @@ VEHICLE_PROFILES: dict[str, dict[str, Any]] = {
         "fuel_per_km": 14.0,
         "requires_helipad": False,
         "max_wind_kmh": 95.0,
+        "allowed_corridor_modes": ["icebreaker_sea"],
     },
 }
 
@@ -172,26 +206,40 @@ def compute_optimal_route(
     avoid_edges: set[tuple[str, str]] | None = None,
     vehicle_mode: str | None = None,
 ) -> dict[str, Any]:
-    """Find the safest/shortest polar logistics route between two stations."""
+    """Find the safest/shortest vehicle-feasible polar logistics route between two stations."""
     with Timer() as timer:
-        graph = _build_polar_graph(avoid_edges=avoid_edges)
+        graph, excluded_reasons = _build_constrained_graph(avoid_edges=avoid_edges, vehicle_mode=vehicle_mode)
         if origin not in graph or destination not in graph:
             telemetry.record_tool("compute_optimal_route", timer.elapsed_ms, status="error")
             raise ValueError(f"Unknown station in route request: {origin} -> {destination}")
         if not nx.has_path(graph, origin, destination):
             telemetry.record_tool("compute_optimal_route", timer.elapsed_ms, status="error")
-            raise ValueError(f"No safe navigable corridor between {origin} and {destination}")
+            detail = "; ".join(excluded_reasons[:3]) if excluded_reasons else "no connecting corridors"
+            raise ValueError(
+                f"No feasible corridor between {origin} and {destination} for {vehicle_mode or 'standard'}: {detail}"
+            )
 
         path = nx.shortest_path(graph, source=origin, target=destination, weight="weight")
         result = _summarize_path(graph, path, origin, destination, vehicle_mode=vehicle_mode)
+        result["excluded_corridors"] = excluded_reasons
+        result["selection_reason"] = (
+            f"Selected lowest-risk feasible corridor for {result['vehicle_label']} "
+            f"({len(excluded_reasons)} incompatible/closed corridor(s) excluded)."
+        )
     telemetry.record_tool("compute_optimal_route", timer.elapsed_ms)
     return result
 
 
-def find_alternative_routes(origin: str, destination: str, k: int = 3) -> list[dict[str, Any]]:
-    """Return up to k ranked alternative corridor routes between origin and destination."""
+def find_alternative_routes(
+    origin: str,
+    destination: str,
+    k: int = 3,
+    avoid_edges: set[tuple[str, str]] | None = None,
+    vehicle_mode: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return up to k ranked vehicle-feasible alternative corridor routes between origin and destination."""
     with Timer() as timer:
-        graph = _build_polar_graph()
+        graph, _ = _build_constrained_graph(avoid_edges=avoid_edges, vehicle_mode=vehicle_mode)
         if origin not in graph or destination not in graph or not nx.has_path(graph, origin, destination):
             telemetry.record_tool("find_alternative_routes", timer.elapsed_ms, status="error")
             return []
@@ -199,7 +247,7 @@ def find_alternative_routes(origin: str, destination: str, k: int = 3) -> list[d
         for idx, path in enumerate(nx.shortest_simple_paths(graph, origin, destination, weight="weight")):
             if idx >= k:
                 break
-            routes.append(_summarize_path(graph, path, origin, destination))
+            routes.append(_summarize_path(graph, path, origin, destination, vehicle_mode=vehicle_mode))
     telemetry.record_tool("find_alternative_routes", timer.elapsed_ms)
     return routes
 
@@ -265,61 +313,93 @@ async def fetch_polar_weather(station_id: str) -> dict[str, Any]:
     }
 
 
+def _summarize_hourly_window(label: str, winds: list[float], temps: list[float]) -> dict[str, Any]:
+    max_wind = round(max(winds), 1)
+    avg_temp = round(sum(temps) / max(1, len(temps)), 1)
+    cond = "SEVERE_WHITEOUT" if max_wind >= 45 else ("CAUTION" if max_wind >= 30 else "CLEAR")
+    return {
+        "window": label,
+        "wind_kmh": max_wind,
+        "temperature_c": avg_temp,
+        "condition": cond,
+        "flyable": cond != "SEVERE_WHITEOUT",
+    }
+
+
 async def get_forecast(station_id: str, hours: int = 24) -> dict[str, Any]:
-    """Return short-horizon weather windows for a polar station."""
+    """Fetch real Open-Meteo hourly forecast (up to 72h) with explicitly labeled deterministic fallback."""
     with Timer() as timer:
-        current = await fetch_polar_weather(station_id)
-        base_wind = float(current["wind_kmh"])
-        windows = [
-            {
-                "window": "0-6h",
-                "wind_kmh": round(base_wind, 1),
-                "condition": current["flight_condition"],
-                "flyable": current["flight_condition"] != "SEVERE_WHITEOUT",
-            },
-            {
-                "window": "6-12h",
-                "wind_kmh": round(max(10.0, base_wind * 0.85), 1),
-                "condition": "CAUTION" if base_wind * 0.85 >= 30 else "CLEAR",
-                "flyable": base_wind * 0.85 < 45,
-            },
-            {
-                "window": f"12-{min(hours, 24)}h",
-                "wind_kmh": round(max(10.0, base_wind * 0.72), 1),
-                "condition": "CLEAR" if base_wind * 0.72 < 30 else "CAUTION",
-                "flyable": base_wind * 0.72 < 45,
-            },
-        ]
-        if hours >= 72:
-            windows.extend(
-                [
-                    {
-                        "window": "24-48h",
-                        "wind_kmh": round(max(12.0, base_wind * 0.80), 1),
-                        "condition": "CAUTION" if base_wind * 0.80 >= 30 else "CLEAR",
-                        "flyable": base_wind * 0.80 < 45,
-                    },
-                    {
-                        "window": "48-72h",
-                        "wind_kmh": round(max(10.0, base_wind * 0.68), 1),
-                        "condition": "CLEAR" if base_wind * 0.68 < 30 else "CAUTION",
-                        "flyable": base_wind * 0.68 < 45,
-                    },
+        stations = {s["id"]: s for s in state_store.get_stations()}
+        if station_id not in stations:
+            telemetry.record_tool("get_forecast", timer.elapsed_ms, status="error")
+            raise ValueError(f"Unknown station: {station_id}")
+        stn = stations[station_id]
+        observed_at = datetime.now(timezone.utc).isoformat()
+        windows: list[dict[str, Any]] = []
+        source = ""
+        source_type = DataSourceType.LIVE.value
+        is_stale = False
+        freshness_warning = ""
+
+        url = (
+            f"https://api.open-meteo.com/v1/forecast?"
+            f"latitude={stn['lat']}&longitude={stn['lon']}"
+            f"&hourly=temperature_2m,wind_speed_10m&forecast_days=3&timezone=UTC"
+        )
+        try:
+            if os.getenv("POLARIS_OFFLINE_WEATHER", "0") == "1":
+                raise RuntimeError("Offline weather mode enabled")
+            async with httpx.AsyncClient(timeout=httpx.Timeout(2.0, connect=1.2)) as client:
+                resp = await asyncio.wait_for(client.get(url), timeout=2.0)
+                resp.raise_for_status()
+                hourly = resp.json().get("hourly", {})
+                winds = [float(x) for x in (hourly.get("wind_speed_10m") or [])]
+                temps = [float(x) for x in (hourly.get("temperature_2m") or [])]
+                if len(winds) < 24 or len(temps) < 24 or (hours >= 72 and len(winds) < 72):
+                    raise ValueError("Incomplete hourly forecast response from Open-Meteo")
+                windows = [
+                    _summarize_hourly_window("0-6h", winds[0:6], temps[0:6]),
+                    _summarize_hourly_window("6-12h", winds[6:12], temps[6:12]),
+                    _summarize_hourly_window(f"12-{min(hours, 24)}h", winds[12:min(hours, 24)], temps[12:min(hours, 24)]),
                 ]
+                if hours >= 72:
+                    windows.extend(
+                        [
+                            _summarize_hourly_window("24-48h", winds[24:48], temps[24:48]),
+                            _summarize_hourly_window("48-72h", winds[48:72], temps[48:72]),
+                        ]
+                    )
+                source = "open-meteo-hourly-live"
+                source_type = DataSourceType.LIVE.value
+        except Exception as exc:
+            current = await fetch_polar_weather(station_id)
+            base_wind = float(current["wind_kmh"])
+            base_temp = float(current["temperature_c"])
+            source = "simulated-polar-fallback"
+            source_type = DataSourceType.FALLBACK.value
+            is_stale = True
+            freshness_warning = (
+                f"FALLBACK forecast active ({exc}); using deterministic station baseline, not live meteorological data."
             )
+            windows = [
+                _summarize_hourly_window("0-6h", [base_wind], [base_temp]),
+                _summarize_hourly_window("6-12h", [max(10.0, base_wind * 0.85)], [base_temp]),
+                _summarize_hourly_window(f"12-{min(hours, 24)}h", [max(10.0, base_wind * 0.72)], [base_temp]),
+            ]
+            if hours >= 72:
+                windows.extend(
+                    [
+                        _summarize_hourly_window("24-48h", [max(12.0, base_wind * 0.80)], [base_temp]),
+                        _summarize_hourly_window("48-72h", [max(10.0, base_wind * 0.68)], [base_temp]),
+                    ]
+                )
     telemetry.record_tool("get_forecast", timer.elapsed_ms)
-    is_stale = current.get("source_type") in ("FALLBACK", "CACHED")
-    freshness_warning = (
-        f"Weather telemetry is {current.get('source_type')} — verify local station instruments before launch."
-        if is_stale
-        else ""
-    )
     return {
         "station_id": station_id,
         "forecast_window_hours": hours,
-        "source": current["source"],
-        "source_type": current["source_type"],
-        "observed_at": current["observed_at"],
+        "source": source,
+        "source_type": source_type,
+        "observed_at": observed_at,
         "is_stale": is_stale,
         "freshness_warning": freshness_warning,
         "windows": windows,

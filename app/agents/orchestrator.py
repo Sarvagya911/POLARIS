@@ -553,31 +553,48 @@ class PolarisOrchestrator:
         return apr
 
     async def approve_mission_action(self, mission_id: str, approval_id: str | None, user: AuthenticatedUser) -> dict[str, Any]:
-        """Approve and execute a PROPOSED action for a mission in AWAITING_APPROVAL."""
+        """Approve and execute a PROPOSED action for a mission in AWAITING_APPROVAL or EXECUTING."""
         raw = state_store.get_mission(mission_id)
         if not raw:
             raise ValueError(f"Mission {mission_id} not found")
         mission = Mission(**{k: v for k, v in raw.items() if k != "report"})
         if mission.status == MissionStatus.BLOCKED:
             raise PermissionError("Cannot approve actions on a BLOCKED mission.")
-        if mission.status != MissionStatus.AWAITING_APPROVAL:
-            raise ValueError(f"Mission {mission_id} is in {mission.status.value} state, not AWAITING_APPROVAL.")
+        if mission.status not in (MissionStatus.AWAITING_APPROVAL, MissionStatus.EXECUTING):
+            raise ValueError(
+                f"Mission {mission_id} is in {mission.status.value} state, not AWAITING_APPROVAL or EXECUTING."
+            )
 
         approvals = [ApprovalRecord(**a) for a in state_store.get_mission_approvals(mission_id)]
-        target = next((a for a in approvals if approval_id is None or a.approval_id == approval_id), None)
+        if approval_id is None:
+            target = next((a for a in approvals if a.status == ApprovalStatus.PROPOSED), None) or (
+                approvals[0] if approvals else None
+            )
+        else:
+            target = next((a for a in approvals if a.approval_id == approval_id), None)
         if not target:
             raise ValueError("Approval record not found.")
         if target.status != ApprovalStatus.PROPOSED:
             raise ValueError(f"Approval {target.approval_id} is {target.status.value}; only PROPOSED approvals can be executed.")
-        if target.payload_hash and target.payload_hash != compute_payload_hash(target.action_payload):
-            raise PermissionError(f"Approval {target.approval_id} payload integrity check failed; new approval required.")
+        if not target.payload_hash or target.payload_hash != compute_payload_hash(target.action_payload):
+            raise PermissionError(f"Approval {target.approval_id} payload integrity check failed or missing hash; new approval required.")
 
-        self._transition(mission, MissionStatus.EXECUTING)
-        await self._execute_approval_internal(target, user)
+        # Atomically claim the approval so concurrent requests cannot double-execute it
+        if not state_store.claim_approval(target.approval_id, new_status="EXECUTING"):
+            raise ValueError(f"Approval {target.approval_id} was already claimed or executed.")
 
-        # Refresh approvals & mark completed if none remain PROPOSED
+        if mission.status == MissionStatus.AWAITING_APPROVAL:
+            self._transition(mission, MissionStatus.EXECUTING)
+        try:
+            await self._execute_approval_internal(target, user)
+        except Exception:
+            target.status = ApprovalStatus.PROPOSED
+            state_store.save_approval(target.model_dump())
+            raise
+
+        # Refresh approvals & mark completed only when all approvals are terminal (none PROPOSED or EXECUTING)
         refreshed = [ApprovalRecord(**a) for a in state_store.get_mission_approvals(mission_id)]
-        if not any(a.status == ApprovalStatus.PROPOSED for a in refreshed):
+        if not any(a.status in (ApprovalStatus.PROPOSED,) for a in refreshed):
             self._transition(mission, MissionStatus.COMPLETED)
             state_store.update_expedition_status(mission_id, MissionStatus.COMPLETED.value)
         await broadcaster.publish(
@@ -589,24 +606,35 @@ class PolarisOrchestrator:
         return {"mission_id": mission_id, "status": mission.status.value, "approval": target.model_dump()}
 
     async def reject_mission_action(self, mission_id: str, approval_id: str | None, user: AuthenticatedUser, reason: str = "") -> dict[str, Any]:
-        """Reject a proposed action without mutating inventory/incidents."""
+        """Reject a proposed action without mutating inventory/incidents; complete mission only when all actions are terminal."""
         raw = state_store.get_mission(mission_id)
         if not raw:
             raise ValueError(f"Mission {mission_id} not found")
         mission = Mission(**{k: v for k, v in raw.items() if k != "report"})
+        if mission.status not in (MissionStatus.AWAITING_APPROVAL, MissionStatus.EXECUTING):
+            raise ValueError(f"Mission {mission_id} is in {mission.status.value} state; cannot reject actions.")
         approvals = [ApprovalRecord(**a) for a in state_store.get_mission_approvals(mission_id)]
-        target = next((a for a in approvals if approval_id is None or a.approval_id == approval_id), None)
+        if approval_id is None:
+            target = next((a for a in approvals if a.status == ApprovalStatus.PROPOSED), None) or (
+                approvals[0] if approvals else None
+            )
+        else:
+            target = next((a for a in approvals if a.approval_id == approval_id), None)
         if not target:
             raise ValueError("Approval record not found.")
         if target.status != ApprovalStatus.PROPOSED:
             raise ValueError(f"Approval {target.approval_id} is already {target.status.value}.")
+        if not state_store.claim_approval(target.approval_id, new_status=ApprovalStatus.REJECTED.value):
+            raise ValueError(f"Approval {target.approval_id} was already claimed or decided.")
         target.status = ApprovalStatus.REJECTED
         target.approved_by = user.username
         target.reason = reason or "Rejected by operator"
         target.timestamp = datetime.now(timezone.utc).isoformat()
         state_store.save_approval(target.model_dump())
         state_store.append_audit(user.username, user.role.value, "APPROVAL_REJECTED", mission_id, "DENIED", target.reason)
-        if mission.status == MissionStatus.AWAITING_APPROVAL:
+
+        refreshed = [ApprovalRecord(**a) for a in state_store.get_mission_approvals(mission_id)]
+        if not any(a.status == ApprovalStatus.PROPOSED for a in refreshed):
             self._transition(mission, MissionStatus.COMPLETED)
             state_store.update_expedition_status(mission_id, MissionStatus.COMPLETED.value)
         return {"mission_id": mission_id, "status": mission.status.value, "approval": target.model_dump()}
