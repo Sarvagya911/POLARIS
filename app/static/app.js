@@ -366,8 +366,6 @@ function updateSelectionHud() {
 const STATION_GALLERY = {
   "STN-BHARATI": [
     "/static/images/STN-BHARATI-1.jpg",
-    "/static/images/STN-BHARATI-2.jpg",
-    "/static/images/STN-BHARATI-3.jpg",
   ],
   "STN-MAITRI": [
     "/static/images/STN-MAITRI-1.jpg",
