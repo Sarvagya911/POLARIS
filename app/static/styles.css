@@ -453,8 +453,22 @@ h3 { font-size: var(--text-lg); }
   flex: 1;
   min-height: 0;
   position: relative;
-  background: var(--indigo);
+  background: radial-gradient(circle at 38% 50%, #0f2244 0%, #070e1e 72%, #040812 100%);
   overflow: hidden;
+}
+.map-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(46,232,192,0.025) 0px,
+    rgba(46,232,192,0.025) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+  pointer-events: none;
+  z-index: 2;
 }
 
 /* Aurora canvas behind map */
@@ -1813,6 +1827,160 @@ textarea { resize: vertical; min-height: 48px; }
 .station-tile:hover, .tel-card:hover {
   transform: translateY(-2px);
   border-color: rgba(46,232,192,0.4);
+}
+
+/* Sci-Fi Station Telemetry Popup Card */
+.station-popup {
+  position: absolute;
+  left: 18px;
+  top: 56px;
+  width: 310px;
+  background: rgba(8, 17, 36, 0.92);
+  border: 1px solid rgba(46,232,192,0.38);
+  border-radius: 16px;
+  backdrop-filter: blur(22px) saturate(1.5);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  box-shadow: 0 20px 60px rgba(0,0,0,0.65), 0 0 24px rgba(46,232,192,0.14);
+  overflow: hidden;
+  z-index: 35;
+  color: #e6f2ff;
+  animation: popup-in 0.24s var(--ease);
+}
+.station-popup.hidden { display: none !important; }
+@keyframes popup-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.station-popup-hero {
+  position: relative;
+  height: 146px;
+  background: #0a1428;
+  overflow: hidden;
+}
+.station-popup-hero img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.station-popup-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(8,17,36,0.08) 20%, rgba(8,17,36,0.95) 100%);
+}
+.station-popup-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(255,255,255,0.22);
+  background: rgba(8,17,36,0.7);
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+  font-size: 13px;
+}
+.station-popup-close:hover { border-color: var(--teal); color: var(--teal); }
+.station-popup-badge {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  z-index: 2;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--teal);
+  background: rgba(8,17,36,0.75);
+  border: 1px solid rgba(46,232,192,0.35);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.station-popup-body {
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.station-popup-title {
+  font-family: 'Instrument Serif', serif;
+  font-size: 22px;
+  line-height: 1.1;
+  color: #ffffff;
+}
+.station-popup-region {
+  font-size: 11px;
+  color: rgba(216,234,248,0.65);
+}
+.station-popup-specs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: rgba(216,234,248,0.85);
+}
+.station-spec {
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+.station-spec span {
+  display: block;
+  font-size: 9px;
+  color: rgba(216,234,248,0.45);
+  margin-bottom: 1px;
+}
+.station-popup-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 2px;
+}
+.btn-sci-start {
+  background: rgba(46,232,192,0.16);
+  color: #2ee8c0;
+  border: 1px solid rgba(46,232,192,0.45);
+  border-radius: 9px;
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, box-shadow 0.15s;
+}
+.btn-sci-start:hover {
+  background: rgba(46,232,192,0.28);
+  box-shadow: 0 0 14px rgba(46,232,192,0.3);
+}
+.btn-sci-end {
+  background: rgba(240,112,88,0.18);
+  color: #ff9d8a;
+  border: 1px solid rgba(240,112,88,0.48);
+  border-radius: 9px;
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, box-shadow 0.15s;
+}
+.btn-sci-end:hover {
+  background: rgba(240,112,88,0.3);
+  box-shadow: 0 0 14px rgba(240,112,88,0.3);
+}
+
+/* Rotating outer azimuth ring */
+@keyframes orbit-spin {
+  to { transform: rotate(360deg); }
+}
+.orbit-ring {
+  transform-origin: 340px 215px;
+  animation: orbit-spin 90s linear infinite;
 }
 
 /* Mobile bottom navigation */

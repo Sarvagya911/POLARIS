@@ -359,12 +359,59 @@ function buildHumanSummary(res, payload) {
 function updateSelectionHud() {
   const orig = document.getElementById("originStation").value;
   const dest = document.getElementById("destStation").value;
-  const hint = clickMode === "origin"
-    ? "Step 1: Click where to start on the map"
-    : "Step 2: Now click where to go";
   document.getElementById("hudSelected").textContent = `${friendlyName(orig)} → ${friendlyName(dest)}`;
-  document.getElementById("mapClickHint").textContent = hint;
+  document.getElementById("mapClickHint").textContent = "Click any base dot to inspect & set Start / Destination";
 }
+
+let activePopupStationId = null;
+function openStationPopup(sid) {
+  const st = networkData.stations.find((s) => s.id === sid);
+  if (!st) return;
+  activePopupStationId = sid;
+  document.getElementById("spImg").src = `/static/images/${encodeURIComponent(sid)}.jpg`;
+  document.getElementById("spImg").alt = st.name;
+  document.getElementById("spCode").textContent = sid;
+  document.getElementById("spName").textContent = st.name;
+  document.getElementById("spRegion").textContent = st.region || "Antarctica";
+  const latStr = `${Math.abs(st.lat).toFixed(2)}°${st.lat < 0 ? "S" : "N"}`;
+  const lonStr = `${Math.abs(st.lon).toFixed(2)}°${st.lon < 0 ? "W" : "E"}`;
+  document.getElementById("spCoords").textContent = `${latStr}, ${lonStr}`;
+  document.getElementById("spStatus").textContent = st.status?.replace("_", " ") || "OPERATIONAL";
+  document.getElementById("spHelipad").textContent = st.helipad ? "Helipad Ready" : "No Helipad";
+  const w = window._stationWeather?.[sid];
+  document.getElementById("spWeather").textContent = w
+    ? `${w.temperature_c}°C · ${w.wind_kmh} km/h`
+    : "Run plan to scan";
+  document.getElementById("stationPopup").classList.remove("hidden");
+}
+
+document.getElementById("spClose")?.addEventListener("click", () => {
+  document.getElementById("stationPopup").classList.add("hidden");
+});
+document.getElementById("spSetStart")?.addEventListener("click", () => {
+  if (!activePopupStationId) return;
+  if (activePopupStationId === document.getElementById("destStation").value) {
+    showToast("Start and destination cannot be the same base", "error", 2200);
+    return;
+  }
+  document.getElementById("originStation").value = activePopupStationId;
+  updateSelectionHud();
+  renderPolarMap();
+  document.getElementById("stationPopup").classList.add("hidden");
+  showToast(`Start set to ${friendlyName(activePopupStationId)}`, "success", 2000);
+});
+document.getElementById("spSetEnd")?.addEventListener("click", () => {
+  if (!activePopupStationId) return;
+  if (activePopupStationId === document.getElementById("originStation").value) {
+    showToast("Destination and start cannot be the same base", "error", 2200);
+    return;
+  }
+  document.getElementById("destStation").value = activePopupStationId;
+  updateSelectionHud();
+  renderPolarMap();
+  document.getElementById("stationPopup").classList.add("hidden");
+  showToast(`Destination set to ${friendlyName(activePopupStationId)}`, "success", 2000);
+});
 
 function renderPolarMap() {
   const svg = document.getElementById("polarMap");
@@ -430,9 +477,13 @@ function renderPolarMap() {
     html += `<circle cx="${x}" cy="${y}" r="${size}" fill="#fff" opacity="${op}"/>`;
   }
 
-  // ── Aurora ribbon ──
+  // ── Aurora ribbon + rotating orbital azimuth ring ──
   html += `<circle cx="340" cy="215" r="208" fill="url(#aurora-rib)" opacity="0.9"/>`;
   html += `<circle cx="340" cy="215" r="170" fill="url(#ice-glow)" opacity="0.6"/>`;
+  html += `<g class="orbit-ring" opacity="0.45">
+    <circle cx="340" cy="215" r="195" fill="none" stroke="#2ee8c0" stroke-width="0.7" stroke-dasharray="1 11"/>
+    <circle cx="340" cy="215" r="201" fill="none" stroke="#7c5cbf" stroke-width="0.6" stroke-dasharray="18 28 4 28"/>
+  </g>`;
 
   // ── Antarctic continent (accurate polar azimuthal coastline) ──
   const COAST_POINTS = [
@@ -596,23 +647,9 @@ function renderPolarMap() {
   // Station click handlers + tooltip
   const tooltip = document.getElementById("mapTooltip");
   svg.querySelectorAll(".station-node").forEach((node) => {
-    node.addEventListener("click", () => {
-      const sid = node.dataset.id;
-      if (clickMode === "origin") {
-        document.getElementById("originStation").value = sid;
-        clickMode = "dest";
-        showToast(`Origin: ${sid} — now click destination`, "info", 2200);
-      } else {
-        if (sid === document.getElementById("originStation").value) {
-          showToast("Destination must differ from origin", "error", 2200);
-          return;
-        }
-        document.getElementById("destStation").value = sid;
-        clickMode = "origin";
-        showToast(`Route leg: ${document.getElementById("originStation").value} → ${sid}`, "info", 2200);
-      }
-      updateSelectionHud();
-      renderPolarMap();
+    node.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openStationPopup(node.dataset.id);
     });
 
     // Tooltip on hover

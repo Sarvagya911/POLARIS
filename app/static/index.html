@@ -202,7 +202,7 @@
         <svg id="polarMap" viewBox="40 25 600 430" role="img" aria-label="Antarctic logistics corridor map"></svg>
 
         <!-- Map overlays -->
-        <div class="map-click-hint" id="mapClickHint">Click a base on the map to choose where to start</div>
+        <div class="map-click-hint" id="mapClickHint">Click any base dot to inspect &amp; set Start / Destination</div>
         <div class="map-scale" aria-hidden="true">
           <div class="map-scale-bar"></div>
           <span class="map-scale-lbl" id="mapScaleLbl">500 km</span>
@@ -246,6 +246,31 @@
           <div class="legend-item"><i class="swatch ok"></i>Normal</div>
           <div class="legend-item"><i class="swatch warn"></i>Storm warning</div>
           <div class="legend-item"><i class="swatch route"></i>Planned path</div>
+        </div>
+
+        <!-- Sci-Fi Station Telemetry Popup Card (opens on dot click) -->
+        <div id="stationPopup" class="station-popup hidden" role="dialog" aria-label="Station telemetry">
+          <div class="station-popup-hero">
+            <img id="spImg" src="" alt="Station view" />
+            <button type="button" class="station-popup-close" id="spClose" aria-label="Close">×</button>
+            <span class="station-popup-badge" id="spCode">STN-BHARATI</span>
+          </div>
+          <div class="station-popup-body">
+            <div>
+              <div class="station-popup-title" id="spName">Bharati Research Station</div>
+              <div class="station-popup-region" id="spRegion">Larsemann Hills, East Antarctica</div>
+            </div>
+            <div class="station-popup-specs">
+              <div class="station-spec"><span>COORDINATES</span><strong id="spCoords">69.41°S, 76.19°E</strong></div>
+              <div class="station-spec"><span>STATUS</span><strong id="spStatus">OPERATIONAL</strong></div>
+              <div class="station-spec"><span>LANDING PAD</span><strong id="spHelipad">Helipad Ready</strong></div>
+              <div class="station-spec"><span>WEATHER</span><strong id="spWeather">Click plan to scan</strong></div>
+            </div>
+            <div class="station-popup-actions">
+              <button type="button" class="btn-sci-start" id="spSetStart">Set as Start</button>
+              <button type="button" class="btn-sci-end" id="spSetEnd">Set as Destination</button>
+            </div>
+          </div>
         </div>
 
         <!-- Dispatch panel (floating, right edge) -->
