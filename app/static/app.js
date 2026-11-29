@@ -321,28 +321,35 @@ function renderPolarMap() {
   html += `<circle cx="340" cy="215" r="208" fill="url(#aurora-rib)" opacity="0.9"/>`;
   html += `<circle cx="340" cy="215" r="170" fill="url(#ice-glow)" opacity="0.6"/>`;
 
-  // ── Antarctic continent (stylised coastline) ──
+  // ── Antarctic continent (projected from real coastal lat/lon waypoints) ──
+  const COAST_POINTS = [
+    [-69.8, 0], [-69.5, 12], [-69.0, 25], [-68.2, 42], [-67.6, 58],
+    [-69.2, 68], [-71.8, 70], [-69.0, 77], [-67.0, 92], [-66.5, 112],
+    [-66.8, 134], [-68.5, 152], [-71.5, 168], [-77.5, 168], [-78.8, 178],
+    [-78.5, -162], [-75.5, -145], [-74.0, -125], [-73.2, -102], [-72.0, -82],
+    [-69.5, -72], [-66.5, -67], [-64.0, -61], [-65.5, -59], [-71.0, -61],
+    [-75.8, -56], [-77.2, -40], [-74.5, -24], [-71.5, -12]
+  ];
+  const coastXY = COAST_POINTS.map(([lat, lon]) => projectPolar(lat, lon));
   let land = "";
-  for (let k = 0; k <= 140; k++) {
-    const t  = (k / 140) * Math.PI * 2;
-    const rr = 108
-      + 15 * Math.sin(3 * t + 0.5)
-      + 10 * Math.sin(7 * t + 1.0)
-      + 6  * Math.sin(13 * t + 0.3)
-      + 3  * Math.sin(23 * t + 2.1)
-      + 2  * Math.sin(5 * t  + 3.0);
-    land += `${k ? "L" : "M"}${(340 + rr * Math.sin(t)).toFixed(1)},${(215 - rr * Math.cos(t)).toFixed(1)}`;
-  }
-  html += `<path d="${land}Z" fill="url(#land-fill)" stroke="#8ab8e0" stroke-opacity=".35" stroke-width="1.2" filter="url(#glow-sm)"/>`;
+  coastXY.forEach((pt, idx) => {
+    const next = coastXY[(idx + 1) % coastXY.length];
+    const mx = ((pt.x + next.x) / 2).toFixed(1);
+    const my = ((pt.y + next.y) / 2).toFixed(1);
+    if (idx === 0) {
+      const prev = coastXY[coastXY.length - 1];
+      const sx = ((prev.x + pt.x) / 2).toFixed(1);
+      const sy = ((prev.y + pt.y) / 2).toFixed(1);
+      land += `M${sx},${sy} Q${pt.x.toFixed(1)},${pt.y.toFixed(1)} ${mx},${my}`;
+    } else {
+      land += ` Q${pt.x.toFixed(1)},${pt.y.toFixed(1)} ${mx},${my}`;
+    }
+  });
+  html += `<path d="${land}Z" fill="url(#land-fill)" stroke="#8ab8e0" stroke-opacity=".42" stroke-width="1.3" filter="url(#glow-sm)"/>`;
 
-  // Ice shelf hint (flatter along bottom)
-  let shelf = "";
-  for (let k = 0; k <= 60; k++) {
-    const t  = -0.4 + (k / 60) * 1.5;
-    const rr = 118 + 8 * Math.sin(5 * t);
-    shelf += `${k ? "L" : "M"}${(340 + rr * Math.sin(t)).toFixed(1)},${(215 - rr * Math.cos(t)).toFixed(1)}`;
-  }
-  html += `<path d="${shelf}" fill="none" stroke="#b0d8f8" stroke-opacity=".25" stroke-width="2"/>`;
+  // Ross & Weddell ice shelf hints
+  const rossPts = [[-77.2, 167], [-78.6, 176], [-78.3, -166]].map(([la, lo]) => projectPolar(la, lo));
+  html += `<path d="M${rossPts[0].x.toFixed(1)},${rossPts[0].y.toFixed(1)} Q${rossPts[1].x.toFixed(1)},${rossPts[1].y.toFixed(1)} ${rossPts[2].x.toFixed(1)},${rossPts[2].y.toFixed(1)}" fill="none" stroke="#b0d8f8" stroke-opacity=".35" stroke-width="2" stroke-dasharray="4 3"/>`;
 
   // ── Graticules ──
   [80, 75, 70, 65].forEach((latDeg) => {
