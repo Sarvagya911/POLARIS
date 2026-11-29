@@ -28,6 +28,15 @@ class MissionRequest(BaseModel):
     execute_transfer: bool = Field(default=False)
     is_emergency: bool = Field(default=False)
     incident_type: str = Field(default="LOGISTICS_RESUPPLY")
+    vehicle_mode: str | None = Field(default=None)
+    dry_run: bool = Field(default=False)
+
+
+class SimulateTransferRequest(BaseModel):
+    from_station: str
+    to_station: str
+    sku: str
+    quantity: int = Field(..., gt=0)
 
 
 class TransferRequest(BaseModel):
@@ -50,6 +59,11 @@ class IncidentCreateRequest(BaseModel):
     incident_type: str = Field(default="EMERGENCY_RESCUE")
     severity: str = Field(default="HIGH")
     description: str = Field(..., min_length=3, max_length=500)
+
+
+class IncidentStatusRequest(BaseModel):
+    status: str
+    notes: str = Field(default="", max_length=300)
 
 
 class GenerateUserRequest(BaseModel):

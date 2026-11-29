@@ -180,6 +180,28 @@ class ExpeditionStateStore:
                 );
                 """
             )
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(inventory)").fetchall()}
+            if "expiry_date" not in cols:
+                conn.execute("ALTER TABLE inventory ADD COLUMN expiry_date TEXT DEFAULT ''")
+            if "daily_consumption" not in cols:
+                conn.execute("ALTER TABLE inventory ADD COLUMN daily_consumption REAL DEFAULT 0.0")
+            mcols = {r[1] for r in conn.execute("PRAGMA table_info(missions)").fetchall()}
+            if "vehicle_mode" not in mcols:
+                conn.execute("ALTER TABLE missions ADD COLUMN vehicle_mode TEXT DEFAULT ''")
+            if "dry_run" not in mcols:
+                conn.execute("ALTER TABLE missions ADD COLUMN dry_run INTEGER DEFAULT 0")
+            # Backfill realistic burn rates for existing seeded items if unset
+            burn_defaults = {
+                "FUEL-JET-A1": (450.0, "2027-06-30"),
+                "MED-TRAUMA-KIT": (0.5, "2027-03-15"),
+                "RAT-HIGHCAL": (12.0, "2027-09-01"),
+                "SAT-COMMS-RIG": (0.0, ""),
+            }
+            for sku, (burn, exp) in burn_defaults.items():
+                conn.execute(
+                    "UPDATE inventory SET daily_consumption = ?, expiry_date = CASE WHEN expiry_date = '' OR expiry_date IS NULL THEN ? ELSE expiry_date END WHERE sku = ? AND (daily_consumption IS NULL OR daily_consumption = 0)",
+                    (burn, exp, sku),
+                )
 
     def _seed_initial_data(self) -> None:
         now = datetime.now(timezone.utc).isoformat()
@@ -255,7 +277,20 @@ class ExpeditionStateStore:
         query += " ORDER BY station_id, sku"
         with self._connect() as conn:
             rows = conn.execute(query, params).fetchall()
-            return [dict(r) for r in rows]
+            out = []
+            for r in rows:
+                d = dict(r)
+                burn = float(d.get("daily_consumption") or 0.0)
+                qty = float(d.get("quantity") or 0.0)
+                if burn > 0:
+                    days_rem = round(qty / burn, 1)
+                    d["days_remaining"] = days_rem
+                    d["projected_stockout"] = days_rem <= 14.0
+                else:
+                    d["days_remaining"] = None
+                    d["projected_stockout"] = False
+                out.append(d)
+            return out
 
     def adjust_inventory(self, station_id: str, sku: str, delta: int) -> dict[str, Any]:
         now = datetime.now(timezone.utc).isoformat()
@@ -434,6 +469,22 @@ class ExpeditionStateStore:
             rows = conn.execute("SELECT * FROM incidents ORDER BY created_at DESC LIMIT 25").fetchall()
             return [dict(r) for r in rows]
 
+    def update_incident_status(self, incident_id: str, new_status: str, notes: str = "") -> dict[str, Any]:
+        allowed = {"OPEN", "ACTIVE", "ACKNOWLEDGED", "RESPONDING", "RESOLVED"}
+        st = new_status.strip().upper()
+        if st not in allowed:
+            raise ValueError(f"Invalid incident status '{new_status}'. Allowed: {sorted(allowed)}")
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM incidents WHERE id = ?", (incident_id,)).fetchone()
+            if not row:
+                raise ValueError(f"Incident {incident_id} not found")
+            plan = row["response_plan"]
+            if notes.strip():
+                plan = f"{plan} | [{st}] {notes.strip()}"
+            conn.execute("UPDATE incidents SET status = ?, response_plan = ? WHERE id = ?", (st, plan, incident_id))
+            updated = conn.execute("SELECT * FROM incidents WHERE id = ?", (incident_id,)).fetchone()
+            return dict(updated)
+
     def append_audit(self, actor: str, role: str, action: str, target: str, outcome: str, details: str) -> None:
         now = datetime.now(timezone.utc).isoformat()
         with self._connect() as conn:
@@ -498,9 +549,9 @@ class ExpeditionStateStore:
                     INSERT INTO missions (
                         mission_id, objective, origin_station, destination_station,
                         status, priority, required_sku, required_qty,
-                        execute_transfer, is_emergency, incident_type, revision_count,
-                        created_by, report_json, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        execute_transfer, is_emergency, incident_type, vehicle_mode, dry_run,
+                        revision_count, created_by, report_json, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         mission_data["mission_id"],
@@ -514,6 +565,8 @@ class ExpeditionStateStore:
                         1 if mission_data.get("execute_transfer") else 0,
                         1 if mission_data.get("is_emergency") else 0,
                         mission_data.get("incident_type", "LOGISTICS_RESUPPLY"),
+                        mission_data.get("vehicle_mode") or "",
+                        1 if mission_data.get("dry_run") else 0,
                         int(mission_data.get("revision_count", 0)),
                         mission_data["created_by"],
                         json.dumps(report_data) if report_data is not None else None,
@@ -530,16 +583,32 @@ class ExpeditionStateStore:
             item = dict(row)
             item["execute_transfer"] = bool(item["execute_transfer"])
             item["is_emergency"] = bool(item["is_emergency"])
+            item["dry_run"] = bool(item.get("dry_run"))
+            item["vehicle_mode"] = item.get("vehicle_mode") or None
             item["report"] = json.loads(item["report_json"]) if item.get("report_json") else None
             item.pop("report_json", None)
             return item
 
-    def list_missions(self, limit: int = 50, status_filter: str | None = None) -> list[dict[str, Any]]:
+    def list_missions(
+        self,
+        limit: int = 50,
+        status_filter: str | None = None,
+        station: str | None = None,
+        safety_verdict: str | None = None,
+        q: str | None = None,
+    ) -> list[dict[str, Any]]:
         query = "SELECT * FROM missions WHERE 1=1"
         params: list[Any] = []
         if status_filter:
             query += " AND status = ?"
-            params.append(status_filter)
+            params.append(status_filter.upper())
+        if station:
+            query += " AND (origin_station = ? OR destination_station = ?)"
+            params.extend([station, station])
+        if q:
+            query += " AND (LOWER(mission_id) LIKE ? OR LOWER(objective) LIKE ?)"
+            like = f"%{q.lower()}%"
+            params.extend([like, like])
         query += " ORDER BY created_at DESC LIMIT ?"
         params.append(limit)
         with self._connect() as conn:
@@ -551,6 +620,10 @@ class ExpeditionStateStore:
                 item["is_emergency"] = bool(item["is_emergency"])
                 item["report"] = json.loads(item["report_json"]) if item.get("report_json") else None
                 item.pop("report_json", None)
+                if safety_verdict:
+                    rep_v = (item.get("report") or {}).get("safety_verdict", "")
+                    if rep_v != safety_verdict.upper():
+                        continue
                 out.append(item)
             return out
 

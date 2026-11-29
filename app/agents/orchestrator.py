@@ -123,6 +123,8 @@ class PolarisOrchestrator:
         execute_transfer: bool = False,
         is_emergency: bool = False,
         incident_type: str = "LOGISTICS_RESUPPLY",
+        vehicle_mode: str | None = None,
+        dry_run: bool = False,
     ) -> Mission:
         """Validate input, enforce RBAC, and persist a new DRAFT mission."""
         guard = inspect_prompt_safety(objective)
@@ -161,6 +163,8 @@ class PolarisOrchestrator:
             execute_transfer=execute_transfer,
             is_emergency=is_emergency,
             incident_type=incident_type,
+            vehicle_mode=vehicle_mode,
+            dry_run=dry_run,
             created_by=user.username,
         )
         state_store.save_mission(mission.model_dump())
@@ -219,7 +223,7 @@ class PolarisOrchestrator:
             planner_f, inventory_f = await asyncio.wait_for(
                 asyncio.gather(
                     self.planner.assess(
-                        mission_id, "TSK-PLAN", mission.origin_station, mission.destination_station, mission.objective, tool_traces=tool_traces
+                        mission_id, "TSK-PLAN", mission.origin_station, mission.destination_station, mission.objective, vehicle_mode=mission.vehicle_mode, tool_traces=tool_traces
                     ),
                     self.inventory.assess(
                         mission_id, "TSK-INV", mission.destination_station, mission.required_sku, mission.required_qty, tool_traces=tool_traces
@@ -323,10 +327,10 @@ class PolarisOrchestrator:
             verdict_str = safety_f.structured_data.get("verdict", SafetyVerdict.PASS.value)
             verdict = SafetyVerdict(verdict_str)
 
-            # Determine proposed consequential write actions
+            # Determine proposed consequential write actions (skipped in dry-run simulation mode)
             approvals: list[ApprovalRecord] = []
             transfer_prop = inventory_f.structured_data.get("transfer_proposal")
-            if verdict != SafetyVerdict.BLOCKED and transfer_prop:
+            if not mission.dry_run and verdict != SafetyVerdict.BLOCKED and transfer_prop:
                 apr = ApprovalRecord(
                     approval_id=f"APR-{uuid.uuid4().hex[:6].upper()}",
                     mission_id=mission_id,
@@ -340,7 +344,7 @@ class PolarisOrchestrator:
                 approvals.append(apr)
                 state_store.save_approval(apr.model_dump())
 
-            if verdict != SafetyVerdict.BLOCKED and mission.is_emergency:
+            if not mission.dry_run and verdict != SafetyVerdict.BLOCKED and mission.is_emergency:
                 emg_payload = {
                     "station_id": mission.destination_station,
                     "incident_type": mission.incident_type,
@@ -424,16 +428,17 @@ class PolarisOrchestrator:
                 warnings=all_warnings,
             )
             state_store.save_mission(mission.model_dump(), report_data=report.model_dump())
-            state_store.record_expedition(
-                expedition_id=mission_id,
-                title=mission.objective[:90],
-                origin_station=mission.origin_station,
-                destination_station=mission.destination_station,
-                assigned_agents=[f.agent_name for f in ordered_agents],
-                summary=commander_res.content,
-                created_by=user.username,
-                status=mission.status.value,
-            )
+            if not mission.dry_run:
+                state_store.record_expedition(
+                    expedition_id=mission_id,
+                    title=mission.objective[:90],
+                    origin_station=mission.origin_station,
+                    destination_station=mission.destination_station,
+                    assigned_agents=[f.agent_name for f in ordered_agents],
+                    summary=commander_res.content,
+                    created_by=user.username,
+                    status=mission.status.value,
+                )
             state_store.append_audit(
                 user.username,
                 user.role.value,
@@ -464,6 +469,8 @@ class PolarisOrchestrator:
 
         return {
             "mission_id": mission_id,
+            "dry_run": mission.dry_run,
+            "vehicle_mode": mission.vehicle_mode,
             "status": mission.status.value,
             "safety_verdict": verdict.value,
             "safety_reasons": safety_f.structured_data.get("reasons", []),
@@ -626,6 +633,8 @@ class PolarisOrchestrator:
         execute_transfer: bool = False,
         is_emergency: bool = False,
         incident_type: str = "LOGISTICS_RESUPPLY",
+        vehicle_mode: str | None = None,
+        dry_run: bool = False,
     ) -> dict[str, Any]:
         """Backwards-compatible single-call mission runner."""
         mission = await self.create_mission(
@@ -638,6 +647,8 @@ class PolarisOrchestrator:
             execute_transfer=execute_transfer,
             is_emergency=is_emergency,
             incident_type=incident_type,
+            vehicle_mode=vehicle_mode,
+            dry_run=dry_run,
         )
         return await self.run_mission_workflow(mission.mission_id, user=user)
 

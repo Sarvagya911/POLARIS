@@ -268,6 +268,8 @@ class Mission(BaseModel):
     execute_transfer: bool = False
     is_emergency: bool = False
     incident_type: str = "LOGISTICS_RESUPPLY"
+    vehicle_mode: str | None = None
+    dry_run: bool = False
     revision_count: int = 0
     created_by: str
     created_at: str = Field(default_factory=utc_now_iso)

@@ -446,6 +446,22 @@ function openStationPopup(sid) {
   document.getElementById("spWeather").textContent = w
     ? `${w.temperature_c}°C · ${w.wind_kmh} km/h`
     : "Run plan to scan";
+  const twinEl = document.getElementById("spTwinStats");
+  if (twinEl) {
+    twinEl.style.display = "none";
+    twinEl.textContent = "";
+    if (authToken) {
+      apiFetch(`/api/stations/${encodeURIComponent(sid)}/twin`)
+        .then((twin) => {
+          if (activePopupStationId !== sid) return;
+          const wx72 = twin.weather_forecast_72h?.windows?.slice(-1)[0];
+          const wxTxt = wx72 ? `72h: ${wx72.condition} (${wx72.wind_kmh} km/h)` : "";
+          twinEl.innerHTML = `<strong>DIGITAL TWIN:</strong> ${twin.low_stock_count} low stock · ${twin.shortage_forecast.length} 14d risk · ${twin.active_incidents.length} open alerts${wxTxt ? ` · ${esc(wxTxt)}` : ""}`;
+          twinEl.style.display = "block";
+        })
+        .catch(() => {});
+    }
+  }
   document.getElementById("stationPopup").classList.remove("hidden");
 }
 
@@ -605,7 +621,14 @@ function renderPolarMap() {
   html += `<line x1="42"  y1="215" x2="638" y2="215" stroke="#4a7aaa" stroke-opacity="0.10" stroke-width="0.8"/>`;
   html += `<text x="340" y="219" text-anchor="middle" fill="#6898c0" fill-opacity="0.55" font-size="8" font-family="JetBrains Mono, monospace">90°S</text>`;
 
+  const showStations  = document.getElementById("layerStations")?.checked ?? true;
+  const showRoutes    = document.getElementById("layerRoutes")?.checked ?? true;
+  const showWeather   = document.getElementById("layerWeather")?.checked ?? true;
+  const showIncidents = document.getElementById("layerIncidents")?.checked ?? true;
+  const showShortages = document.getElementById("layerShortages")?.checked ?? true;
+
   // ── Corridors ──
+  if (showRoutes) {
   networkData.corridors.forEach((c) => {
     const p1 = coords[c.from];
     const p2 = coords[c.to];
@@ -638,7 +661,7 @@ function renderPolarMap() {
   });
 
   // Animated craft gliding along active route waypoints
-  if (activeRouteWaypoints.length >= 2) {
+  if (showRoutes && activeRouteWaypoints.length >= 2) {
     const pathPts = activeRouteWaypoints
       .map((id) => coords[id])
       .filter(Boolean)
@@ -651,6 +674,7 @@ function renderPolarMap() {
         </circle>`;
     }
   }
+  } // end showRoutes
 
   // ── Station label offsets ──
   const LABEL_OFFSETS = {
@@ -663,6 +687,7 @@ function renderPolarMap() {
   };
 
   // ── Stations ──
+  if (showStations) {
   networkData.stations.forEach((s) => {
     const p    = coords[s.id];
     const lbl  = LABEL_OFFSETS[s.id] || { dx: 10, dy: -3, anchor: "start" };
@@ -671,9 +696,12 @@ function renderPolarMap() {
     const isOrig  = s.id === originSel;
     const isDest  = s.id === destSel;
     const liveCond = window._stationWeather?.[s.id]?.flight_condition || "";
-    const isWarn  = s.status?.includes("CAUTION") || liveCond === "CAUTION" || liveCond === "SEVERE_WHITEOUT";
+    const isWarn  = showWeather && (s.status?.includes("CAUTION") || liveCond === "CAUTION" || liveCond === "SEVERE_WHITEOUT");
     const isVessel = s.id.startsWith("VSL");
     const color   = isWarn ? "#ffbd66" : isVessel ? "#8ab4ff" : "#2ee8c0";
+
+    const hasShortage = showShortages && (window._cachedLowStock || []).some((x) => x.station_id === s.id);
+    const hasIncident = showIncidents && (window._cachedIncidents || []).some((x) => x.station_id === s.id && x.status !== "RESOLVED");
 
     // Selection rings
     let rings = "";
@@ -700,10 +728,15 @@ function renderPolarMap() {
       ? `<rect x="${p.x - 5}" y="${p.y - 5}" width="10" height="10" rx="2" fill="${color}" stroke="rgba(10,20,40,0.75)" stroke-width="1.5" filter="url(#glow-sm)"/>`
       : `<circle cx="${p.x}" cy="${p.y}" r="${isOrig || isDest ? 6 : 5}" fill="${color}" stroke="${isWarn ? "#0a1428" : "rgba(10,20,40,0.6)"}" stroke-width="1.5" filter="url(#glow-sm)"/>`;
 
+    const extraBadges =
+      (hasIncident ? `<circle cx="${p.x}" cy="${p.y}" r="15" fill="none" stroke="#f07058" stroke-width="1.6" stroke-dasharray="3 3" class="route-flow"/>` : "") +
+      (hasShortage ? `<circle cx="${p.x + 8}" cy="${p.y - 8}" r="5.5" fill="#fbbf24" stroke="#0a1428" stroke-width="1"/><text x="${p.x + 8}" y="${p.y - 5.5}" text-anchor="middle" fill="#0a1428" font-size="8" font-weight="800">!</text>` : "");
+
     html += `
     <g class="station-node" data-id="${s.id}" data-name="${esc(s.name)}" data-status="${esc(s.status)}" style="cursor:pointer;">
       ${warnRing}
       ${rings}
+      ${extraBadges}
       <line x1="${p.x}" y1="${p.y}" x2="${lx}" y2="${ly - 2}" stroke="#2d4057" stroke-width="0.8" opacity="0.6"/>
       ${markerShape}
       <text x="${lx}" y="${ly}" text-anchor="${lbl.anchor}" fill="rgba(216,234,248,0.94)"
@@ -712,6 +745,7 @@ function renderPolarMap() {
         font-size="8.5" font-family="JetBrains Mono, monospace">${esc(s.id)}</text>
     </g>`;
   });
+  } // end showStations
 
   svg.innerHTML = html;
 
@@ -1134,8 +1168,10 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
     destination_station:  document.getElementById("destStation").value,
     required_sku:         document.getElementById("requiredSku").value || null,
     required_qty:         Number(document.getElementById("requiredQty").value || 0),
+    vehicle_mode:         document.getElementById("vehicleMode")?.value || null,
     execute_transfer:     document.getElementById("executeTransfer").checked,
     is_emergency:         document.getElementById("isEmergency").checked,
+    dry_run:              document.getElementById("dryRunMode")?.checked || false,
   };
 
   try {
@@ -1161,6 +1197,8 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
 // ── Shared Mission Renderer & Replay ──────────────────────────
 function renderMissionResult(res, origStation, destStation) {
   window._lastMissionResult = res;
+  const simBanner = document.getElementById("simBanner");
+  if (simBanner) simBanner.classList.toggle("hidden", !res.dry_run);
   const dim = document.getElementById("missionDim");
   setTimeout(() => dim?.classList.remove("active"), 500);
 
@@ -1255,7 +1293,9 @@ function renderMissionResult(res, origStation, destStation) {
   document.getElementById("statRoute").textContent =
     activeRouteWaypoints.length ? activeRouteWaypoints.map(friendlyName).join(" → ") : "—";
   document.getElementById("statDist").textContent =
-    res.route?.total_distance_km ? `${res.route.total_distance_km} km` : "—";
+    res.route?.total_distance_km
+      ? `${res.route.total_distance_km} km${res.route.estimated_hours ? ` (~${res.route.estimated_hours}h)` : ""}`
+      : "—";
   document.getElementById("statFuel").textContent =
     res.route?.estimated_fuel_liters ? `${res.route.estimated_fuel_liters} L` : "—";
   document.getElementById("statWeather").textContent =
@@ -1381,6 +1421,24 @@ function renderApprovalsPanel(missionId, approvals) {
   });
 }
 
+document.getElementById("printReportBtn")?.addEventListener("click", async () => {
+  const id = window._lastMissionResult?.mission_id;
+  if (!id || !authToken) return;
+  try {
+    const res = await fetch(`/api/missions/${encodeURIComponent(id)}/report.html`, {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (!res.ok) throw new Error(`Report unavailable (${res.status})`);
+    const html = await res.text();
+    const blob = new Blob([html], { type: "text/html" });
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank");
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
 document.getElementById("downloadReportBtn")?.addEventListener("click", () => {
   if (!window._lastMissionResult) return;
   const blob = new Blob([JSON.stringify(window._lastMissionResult, null, 2)], { type: "application/json" });
@@ -1461,37 +1519,59 @@ async function refreshAllState() {
 
     renderInventoryTable(state.inventory, state.low_stock);
 
-    // Incidents
+    // Incidents with lifecycle workflow (OPEN -> ACKNOWLEDGED -> RESPONDING -> RESOLVED)
     const incList = document.getElementById("incidentsList");
-    incList.innerHTML = state.incidents.length
-      ? state.incidents.map((inc) => `
-          <div class="log-entry danger">
-            <div class="log-meta">${inc.id} · <strong>${inc.severity}</strong> · ${inc.station_id}</div>
-            <div>${esc(inc.response_plan)}</div>
-          </div>`).join("")
+    const activeIncidents = (state.incidents || []).filter((i) => i.status !== "RESOLVED");
+    incList.innerHTML = activeIncidents.length
+      ? activeIncidents.map((inc) => {
+          const st = (inc.status || "OPEN").toUpperCase();
+          const nextBtns = [];
+          if (st === "OPEN" || st === "ACTIVE") {
+            nextBtns.push(`<button type="button" class="btn btn-sm inc-status-btn" data-id="${esc(inc.id)}" data-next="ACKNOWLEDGED">Acknowledge</button>`);
+            nextBtns.push(`<button type="button" class="btn btn-sm inc-status-btn" data-id="${esc(inc.id)}" data-next="RESPONDING">Respond</button>`);
+          } else if (st === "ACKNOWLEDGED") {
+            nextBtns.push(`<button type="button" class="btn btn-sm inc-status-btn" data-id="${esc(inc.id)}" data-next="RESPONDING">Respond</button>`);
+          }
+          if (st !== "RESOLVED") {
+            nextBtns.push(`<button type="button" class="btn btn-accent btn-sm inc-status-btn" data-id="${esc(inc.id)}" data-next="RESOLVED">Resolve</button>`);
+          }
+          return `
+            <div class="log-entry danger">
+              <div class="log-meta" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <span>${esc(inc.id)} · <strong>${esc(inc.severity)}</strong> · ${esc(friendlyName(inc.station_id))}</span>
+                <span class="status-pill ${st === "RESPONDING" ? "reasoning" : "warn"}">${esc(st)}</span>
+              </div>
+              <div style="margin:6px 0">${esc(inc.response_plan)}</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">${nextBtns.join("")}</div>
+            </div>`;
+        }).join("")
       : `<div class="empty-state">
            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
            <p>No active incidents. All stations nominal.</p>
          </div>`;
 
-    // Expeditions (clickable to replay on map)
-    const expList = document.getElementById("expeditionsList");
-    expList.innerHTML = state.expeditions.length
-      ? state.expeditions.map((exp) => `
-          <div class="log-entry ok replay-trip" data-id="${esc(exp.id)}" title="Click to replay on map">
-            <div class="log-meta">${exp.id} · <strong>${exp.status}</strong> · ${friendlyName(exp.origin_station)} → ${friendlyName(exp.destination_station)} <span style="float:right;color:var(--teal-dim)">Replay on map ↗</span></div>
-            <div>${esc(exp.summary)}</div>
-          </div>`).join("")
-      : `<div class="empty-state">
-           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>
-           <p>No trips sent yet.</p>
-         </div>`;
-    expList.querySelectorAll(".replay-trip").forEach((el) => {
-      el.addEventListener("click", () => replayMission(el.dataset.id));
+    incList.querySelectorAll(".inc-status-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await apiFetch(`/api/incidents/${encodeURIComponent(btn.dataset.id)}/status`, {
+            method: "PATCH",
+            body: JSON.stringify({ status: btn.dataset.next }),
+          });
+          showToast(`Alert ${btn.dataset.id} → ${btn.dataset.next}`, "success");
+          await refreshAllState();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
     });
+
+    await loadFilteredMissions(state.expeditions || []);
 
     window._cachedInventory = state.inventory;
     window._cachedLowStock  = state.low_stock;
+    window._cachedIncidents = state.incidents || [];
+    renderAttentionStrip(state);
+    renderPolarMap();
   } catch (_) {}
 
   try {
@@ -1624,7 +1704,7 @@ function renderInventoryTable(inventory, lowStock) {
               <div class="sku-row ${isLow ? "low" : ""}">
                 <div class="sku-info">
                   <div class="sku-name">${esc(item.item_name)}</div>
-                  <div class="sku-meta">${esc(item.sku)} · ${item.quantity}/${item.min_threshold} ${esc(item.unit)}</div>
+                  <div class="sku-meta">${esc(item.sku)} · ${item.quantity}/${item.min_threshold} ${esc(item.unit)}${item.days_remaining != null ? ` · ~${item.days_remaining}d left` : ""}</div>
                 </div>
                 <div class="bar-track" style="width:64px"><div class="bar-fill ${isLow ? "low" : ""}" style="width:${pct}%"></div></div>
                 ${isLow ? `<button type="button" class="btn btn-sm req-transfer-btn" data-dest="${esc(sid)}" data-sku="${esc(item.sku)}" data-qty="${Math.max(1, item.min_threshold - item.quantity)}">Transfer</button>` : ""}
@@ -1850,6 +1930,140 @@ function connectWebSocket() {
     }
   };
 }
+
+async function loadFilteredMissions(fallbackExpeditions = []) {
+  const expList = document.getElementById("expeditionsList");
+  if (!expList) return;
+  const q = document.getElementById("expSearchInput")?.value.trim() || "";
+  const statusFilter = document.getElementById("expStatusFilter")?.value || "";
+  const verdictFilter = document.getElementById("expVerdictFilter")?.value || "";
+
+  let rows = [];
+  if (authToken) {
+    try {
+      const params = new URLSearchParams({ limit: "30" });
+      if (q) params.set("q", q);
+      if (statusFilter) params.set("status_filter", statusFilter);
+      if (verdictFilter) params.set("safety_verdict", verdictFilter);
+      const data = await apiFetch(`/api/missions?${params.toString()}`);
+      rows = (data.missions || []).map((m) => ({
+        id: m.mission_id,
+        status: m.status,
+        origin_station: m.origin_station,
+        destination_station: m.destination_station,
+        summary: m.objective || m.summary || "",
+        safety_verdict: m.report?.safety_verdict || "",
+      }));
+    } catch (_) {
+      rows = fallbackExpeditions;
+    }
+  } else {
+    rows = fallbackExpeditions;
+  }
+
+  expList.innerHTML = rows.length
+    ? rows.map((exp) => `
+        <div class="log-entry ok replay-trip" data-id="${esc(exp.id)}" title="Click to replay on map">
+          <div class="log-meta">${esc(exp.id)} · <strong>${esc(exp.status)}</strong>${exp.safety_verdict ? ` · <span class="mono">${esc(exp.safety_verdict)}</span>` : ""} · ${friendlyName(exp.origin_station)} → ${friendlyName(exp.destination_station)} <span style="float:right;color:var(--teal-dim)">Replay on map ↗</span></div>
+          <div>${esc(exp.summary)}</div>
+        </div>`).join("")
+    : `<div class="empty-state">
+         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>
+         <p>No matching trips found.</p>
+       </div>`;
+  expList.querySelectorAll(".replay-trip").forEach((el) => {
+    el.addEventListener("click", () => replayMission(el.dataset.id));
+  });
+}
+
+["expSearchInput", "expStatusFilter", "expVerdictFilter"].forEach((id) => {
+  const el = document.getElementById(id);
+  if (el) {
+    const evt = id === "expSearchInput" ? "input" : "change";
+    el.addEventListener(evt, () => loadFilteredMissions());
+  }
+});
+
+// Phase 4: Map layer toggle listeners
+["layerStations", "layerRoutes", "layerWeather", "layerIncidents", "layerShortages"].forEach((id) => {
+  document.getElementById(id)?.addEventListener("change", () => renderPolarMap());
+});
+
+// Phase 3: Attention Required strip
+function renderAttentionStrip(state) {
+  const strip = document.getElementById("attentionStrip");
+  const chips = document.getElementById("attentionChips");
+  if (!strip || !chips) return;
+  const items = [];
+  const openAlerts = (state.incidents || []).filter((i) => i.status !== "RESOLVED");
+  openAlerts.slice(0, 3).forEach((inc) => {
+    items.push(`<button type="button" class="attention-chip" data-action="alerts">Alert: ${esc(friendlyName(inc.station_id))} (${esc(inc.severity)})</button>`);
+  });
+  (state.low_stock || []).slice(0, 3).forEach((ls) => {
+    items.push(`<button type="button" class="attention-chip" data-action="inventory" data-station="${esc(ls.station_id)}">Low ${esc(ls.item_name)} at ${esc(friendlyName(ls.station_id))}</button>`);
+  });
+  const awaiting = (state.expeditions || []).filter((e) => e.status === "AWAITING_APPROVAL");
+  awaiting.slice(0, 2).forEach((m) => {
+    items.push(`<button type="button" class="attention-chip" data-action="replay" data-id="${esc(m.id)}">Approve ${esc(m.id)}</button>`);
+  });
+  if (!items.length) {
+    strip.classList.add("hidden");
+    chips.innerHTML = "";
+    return;
+  }
+  strip.classList.remove("hidden");
+  chips.innerHTML = items.join("");
+  chips.querySelectorAll(".attention-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.action === "replay" && btn.dataset.id) {
+        replayMission(btn.dataset.id);
+      } else {
+        switchView("inventory");
+      }
+    });
+  });
+}
+
+// Phase 3: Guided 3-step intake highlighting
+function setIntakeStep(stepNum) {
+  document.querySelectorAll("#intakeSteps .intake-step-pill").forEach((p) => {
+    p.classList.toggle("active", Number(p.dataset.step) === stepNum);
+  });
+}
+document.getElementById("objective")?.addEventListener("input", () => setIntakeStep(1));
+["originStation", "destStation", "requiredSku", "requiredQty"].forEach((id) => {
+  document.getElementById(id)?.addEventListener("change", () => setIntakeStep(2));
+});
+document.getElementById("missionForm")?.addEventListener("submit", () => setIntakeStep(3));
+
+// Phase 6: Non-persistent Resource Allocation Simulator preview
+document.getElementById("simTransferBtn")?.addEventListener("click", async () => {
+  const hintEl = document.getElementById("surplusHint");
+  if (!authToken) {
+    showToast("Sign in first to simulate stock impact", "error");
+    return;
+  }
+  const fromStation = document.getElementById("originStation").value;
+  const toStation = document.getElementById("destStation").value;
+  const sku = document.getElementById("requiredSku").value;
+  const qty = Number(document.getElementById("requiredQty").value || 0);
+  if (!sku || qty <= 0) {
+    showToast("Select a supply item and positive amount to simulate", "info");
+    return;
+  }
+  try {
+    const sim = await apiFetch("/api/simulate/transfer", {
+      method: "POST",
+      body: JSON.stringify({ from_station: fromStation, to_station: toStation, sku, quantity: qty }),
+    });
+    if (hintEl) {
+      hintEl.textContent = `SIMULATION: ${friendlyName(fromStation)} ${sim.source_before}→${sim.source_after} | ${friendlyName(toStation)} ${sim.dest_before}→${sim.dest_after}${sim.warning ? ` · ${sim.warning}` : " (Reserve safe)"}`;
+      hintEl.classList.remove("hidden");
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
 
 // ── Bootstrap ─────────────────────────────────────────────────
 async function bootstrap() {

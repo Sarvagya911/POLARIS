@@ -24,6 +24,33 @@ def list_low_stock(station_id: str | None = None) -> list[dict[str, Any]]:
     return items
 
 
+def forecast_inventory_shortages(
+    station_id: str | None = None,
+    horizon_days: int = 14,
+) -> list[dict[str, Any]]:
+    """Predict items projected to reach zero stock within `horizon_days` based on daily burn rate."""
+    with Timer() as timer:
+        items = state_store.get_inventory(station_id=station_id)
+        at_risk: list[dict[str, Any]] = []
+        for item in items:
+            days_rem = item.get("days_remaining")
+            if days_rem is not None and float(days_rem) <= float(horizon_days):
+                at_risk.append(
+                    {
+                        "station_id": item["station_id"],
+                        "sku": item["sku"],
+                        "item_name": item["item_name"],
+                        "quantity": item["quantity"],
+                        "daily_consumption": item.get("daily_consumption", 0.0),
+                        "days_remaining": days_rem,
+                        "expiry_date": item.get("expiry_date", ""),
+                    }
+                )
+        at_risk.sort(key=lambda x: float(x["days_remaining"]))
+    telemetry.record_tool("forecast_inventory_shortages", timer.elapsed_ms)
+    return at_risk
+
+
 def find_surplus_source(sku: str, min_required: int) -> dict[str, Any] | None:
     """Locate the station with the highest surplus above min_threshold for a given SKU."""
     with Timer() as timer:

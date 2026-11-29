@@ -20,7 +20,12 @@ POLARIS is an asynchronous multi-agent Antarctic expedition command and logistic
   - **Emergency (`emergency_tools.py`):** `classify_incident`, `find_nearest_response_hub`, `check_response_resources`, `triage_and_log_emergency` (simulated).
   - **Safety & RAG (`safety_tools.py`):** `search_sops`, `validate_route_risk`, `validate_fuel_margin`, `validate_resource_constraints`, `check_user_permission`, `validate_plan`.
 - **Security, RBAC & Grounding (`app/core/`)**
-  - Server-side HMAC-SHA256 bearer auth with 4 RBAC roles (`commander`, `logistics`, `researcher`, `auditor`), prompt-injection guardrails, and structured + prose grounding validation.
+  - Server-side HMAC-SHA256 bearer auth with 5 RBAC roles (`admin`, `commander`, `logistics_officer`, `field_researcher`, `auditor`), prompt-injection guardrails, payload-hash-bound `ApprovalRecord` gating, authenticated WebSockets, and structured + prose grounding validation.
+- **Operations, Forecasting & Simulation (Phases 2–6)**
+  - **Incident Lifecycle & Mission Reports:** `PATCH /api/incidents/{id}/status` (`OPEN → ACKNOWLEDGED → RESPONDING → RESOLVED`), searchable/filterable mission history (`GET /api/missions`), and printable HTML/PDF reports (`GET /api/missions/{id}/report.html`).
+  - **Interactive Map & Dashboard:** Attention Required triage strip, guided 3-step mission intake, and togglable map layers (`Stations`, `Routes`, `Weather`, `Alerts`, `Shortages`).
+  - **Realism & Forecasting:** Vehicle-mode routing (`overland_tracked`, `air_helicopter`, `fixed_wing`, `heavy_airlift`, `icebreaker_sea`) with helipad/wind restrictions, 24h & 72h weather forecast windows (`GET /api/weather/{station_id}?hours=72`), and burn-rate stock shortage prediction (`days_remaining`).
+  - **Digital Twin & Simulation Mode:** Station Digital Twin (`GET /api/stations/{id}/twin`), non-persistent transfer impact simulator (`POST /api/simulate/transfer`), and mission dry-run simulation mode (`dry_run: true`).
 
 ## Quick Start
 

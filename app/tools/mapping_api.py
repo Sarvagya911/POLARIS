@@ -78,7 +78,52 @@ def validate_route_connectivity(origin: str, destination: str, avoid_edges: set[
     return {"origin": origin, "destination": destination, "connected": connected}
 
 
-def _summarize_path(graph: nx.Graph, path: list[str], origin: str, destination: str) -> dict[str, Any]:
+VEHICLE_PROFILES: dict[str, dict[str, Any]] = {
+    "overland_tracked": {
+        "label": "Tracked Snowcat / Overland",
+        "speed_kmh": 38.0,
+        "fuel_per_km": 4.2,
+        "requires_helipad": False,
+        "max_wind_kmh": 75.0,
+    },
+    "air_helicopter": {
+        "label": "Light Polar Helicopter",
+        "speed_kmh": 210.0,
+        "fuel_per_km": 2.9,
+        "requires_helipad": True,
+        "max_wind_kmh": 45.0,
+    },
+    "fixed_wing": {
+        "label": "Twin Otter Ski-Plane",
+        "speed_kmh": 280.0,
+        "fuel_per_km": 3.4,
+        "requires_helipad": False,
+        "max_wind_kmh": 55.0,
+    },
+    "heavy_airlift": {
+        "label": "Heavy Polar Airlift (C-130)",
+        "speed_kmh": 480.0,
+        "fuel_per_km": 9.5,
+        "requires_helipad": False,
+        "max_wind_kmh": 65.0,
+    },
+    "icebreaker_sea": {
+        "label": "Icebreaker Vessel",
+        "speed_kmh": 26.0,
+        "fuel_per_km": 14.0,
+        "requires_helipad": False,
+        "max_wind_kmh": 95.0,
+    },
+}
+
+
+def _summarize_path(
+    graph: nx.Graph,
+    path: list[str],
+    origin: str,
+    destination: str,
+    vehicle_mode: str | None = None,
+) -> dict[str, Any]:
     legs: list[dict[str, Any]] = []
     total_km = 0.0
     max_risk = 0.0
@@ -95,6 +140,17 @@ def _summarize_path(graph: nx.Graph, path: list[str], origin: str, destination: 
                 "ice_weather_risk": edge["risk"],
             }
         )
+    profile = VEHICLE_PROFILES.get(vehicle_mode or "", None)
+    fuel_rate = float(profile["fuel_per_km"]) if profile else 3.8
+    speed_kmh = float(profile["speed_kmh"]) if profile else 180.0
+    est_hours = round(total_km / max(1.0, speed_kmh), 1)
+    restrictions: list[str] = []
+    if profile and profile["requires_helipad"]:
+        stations = {s["id"]: s for s in state_store.get_stations()}
+        for sid in (origin, destination):
+            st = stations.get(sid, {})
+            if not st.get("helipad"):
+                restrictions.append(f"{sid} lacks a certified helipad for {profile['label']}.")
     return {
         "origin": origin,
         "destination": destination,
@@ -102,7 +158,11 @@ def _summarize_path(graph: nx.Graph, path: list[str], origin: str, destination: 
         "legs": legs,
         "total_distance_km": round(total_km, 1),
         "max_segment_risk": max_risk,
-        "estimated_fuel_liters": round(total_km * 3.8, 0),
+        "estimated_fuel_liters": round(total_km * fuel_rate, 0),
+        "estimated_hours": est_hours,
+        "vehicle_mode": vehicle_mode or "standard_corridor",
+        "vehicle_label": profile["label"] if profile else "Standard Corridor Mix",
+        "mode_restrictions": restrictions,
     }
 
 
@@ -110,6 +170,7 @@ def compute_optimal_route(
     origin: str,
     destination: str,
     avoid_edges: set[tuple[str, str]] | None = None,
+    vehicle_mode: str | None = None,
 ) -> dict[str, Any]:
     """Find the safest/shortest polar logistics route between two stations."""
     with Timer() as timer:
@@ -122,7 +183,7 @@ def compute_optimal_route(
             raise ValueError(f"No safe navigable corridor between {origin} and {destination}")
 
         path = nx.shortest_path(graph, source=origin, target=destination, weight="weight")
-        result = _summarize_path(graph, path, origin, destination)
+        result = _summarize_path(graph, path, origin, destination, vehicle_mode=vehicle_mode)
     telemetry.record_tool("compute_optimal_route", timer.elapsed_ms)
     return result
 
@@ -223,18 +284,44 @@ async def get_forecast(station_id: str, hours: int = 24) -> dict[str, Any]:
                 "flyable": base_wind * 0.85 < 45,
             },
             {
-                "window": f"12-{hours}h",
+                "window": f"12-{min(hours, 24)}h",
                 "wind_kmh": round(max(10.0, base_wind * 0.72), 1),
                 "condition": "CLEAR" if base_wind * 0.72 < 30 else "CAUTION",
                 "flyable": base_wind * 0.72 < 45,
             },
         ]
+        if hours >= 72:
+            windows.extend(
+                [
+                    {
+                        "window": "24-48h",
+                        "wind_kmh": round(max(12.0, base_wind * 0.80), 1),
+                        "condition": "CAUTION" if base_wind * 0.80 >= 30 else "CLEAR",
+                        "flyable": base_wind * 0.80 < 45,
+                    },
+                    {
+                        "window": "48-72h",
+                        "wind_kmh": round(max(10.0, base_wind * 0.68), 1),
+                        "condition": "CLEAR" if base_wind * 0.68 < 30 else "CAUTION",
+                        "flyable": base_wind * 0.68 < 45,
+                    },
+                ]
+            )
     telemetry.record_tool("get_forecast", timer.elapsed_ms)
+    is_stale = current.get("source_type") in ("FALLBACK", "CACHED")
+    freshness_warning = (
+        f"Weather telemetry is {current.get('source_type')} — verify local station instruments before launch."
+        if is_stale
+        else ""
+    )
     return {
         "station_id": station_id,
+        "forecast_window_hours": hours,
         "source": current["source"],
         "source_type": current["source_type"],
         "observed_at": current["observed_at"],
+        "is_stale": is_stale,
+        "freshness_warning": freshness_warning,
         "windows": windows,
     }
 

@@ -213,6 +213,15 @@
           <button type="button" class="map-ctrl-btn" id="mapZoomReset" title="Reset view">⌖</button>
         </div>
 
+        <!-- Phase 4: Togglable Map Layers -->
+        <div class="map-layers-bar" id="mapLayersBar" aria-label="Map layers">
+          <label class="layer-pill"><input type="checkbox" id="layerStations" checked />Stations</label>
+          <label class="layer-pill"><input type="checkbox" id="layerRoutes" checked />Routes</label>
+          <label class="layer-pill"><input type="checkbox" id="layerWeather" checked />Weather</label>
+          <label class="layer-pill"><input type="checkbox" id="layerIncidents" checked />Alerts</label>
+          <label class="layer-pill"><input type="checkbox" id="layerShortages" checked />Shortages</label>
+        </div>
+
         <!-- Compass rose -->
         <svg class="map-compass" viewBox="0 0 48 48" aria-hidden="true">
           <circle cx="24" cy="24" r="22" stroke="rgba(255,255,255,0.12)" stroke-width="1" fill="none"/>
@@ -268,6 +277,7 @@
               <div class="station-spec"><span>LANDING PAD</span><strong id="spHelipad">Helipad Ready</strong></div>
               <div class="station-spec"><span>WEATHER</span><strong id="spWeather">Click plan to scan</strong></div>
             </div>
+            <div id="spTwinStats" class="station-spec" style="margin-top:6px;padding:6px 8px;border-radius:8px;background:rgba(46,232,192,0.08);font-size:11px;display:none"></div>
             <div class="station-popup-actions">
               <button type="button" class="btn-sci-start" id="spSetStart">Set as Start</button>
               <button type="button" class="btn-sci-end" id="spSetEnd">Set as Destination</button>
@@ -299,6 +309,12 @@
             </div>
 
             <form id="missionForm" class="dispatch-form">
+              <div class="intake-steps" id="intakeSteps">
+                <span class="intake-step-pill active" data-step="1">1. Describe</span>
+                <span class="intake-step-pill" data-step="2">2. Review</span>
+                <span class="intake-step-pill" data-step="3">3. Assess</span>
+              </div>
+
               <label class="field">
                 <span>What do you need done?</span>
                 <textarea id="objective" rows="2" placeholder="Example: Send 3 medical kits from Bharati to Depot 7…"></textarea>
@@ -348,6 +364,21 @@
                 </label>
               </div>
 
+              <div class="field-row" style="align-items:end">
+                <label class="field" style="flex:1">
+                  <span>Transport mode</span>
+                  <select id="vehicleMode">
+                    <option value="">Standard corridor</option>
+                    <option value="overland_tracked">Tracked Snowcat (38 km/h)</option>
+                    <option value="air_helicopter">Polar Helicopter (210 km/h · Helipad)</option>
+                    <option value="fixed_wing">Twin Otter Ski-Plane (280 km/h)</option>
+                    <option value="heavy_airlift">Heavy Airlift C-130 (480 km/h)</option>
+                    <option value="icebreaker_sea">Icebreaker Vessel (26 km/h)</option>
+                  </select>
+                </label>
+                <button type="button" id="simTransferBtn" class="btn btn-sm" title="Preview stock impact without saving" style="height:34px">Simulate impact</button>
+              </div>
+
               <!-- Toggle switches -->
               <label class="toggle-item">
                 <input type="checkbox" id="executeTransfer" />
@@ -365,6 +396,14 @@
                   Mark this as a high-priority emergency trip
                 </span>
               </label>
+              <label class="toggle-item">
+                <input type="checkbox" id="dryRunMode" />
+                <span class="toggle-track"></span>
+                <span class="toggle-text">
+                  <strong>Simulation mode (Dry run)</strong>
+                  Preview 5 specialists &amp; route without saving changes
+                </span>
+              </label>
 
               <div id="dispatchError" class="inline-alert hidden"></div>
 
@@ -374,6 +413,12 @@
             </form>
           </div>
         </div>
+      </div>
+
+      <!-- Phase 3: Attention Required Strip (shown when alerts, low stock, or pending approvals exist) -->
+      <div id="attentionStrip" class="attention-strip hidden">
+        <span class="attention-title">⚠ Attention Required</span>
+        <div id="attentionChips" class="attention-chips"></div>
       </div>
 
       <!-- Agent Pipeline Strip (5 Specialist Agents) -->
@@ -478,6 +523,10 @@
           </div>
         </div>
 
+        <div id="simBanner" class="sim-banner hidden">
+          <span>SIMULATION MODE — Dry-run preview only. No inventory or mission changes were saved.</span>
+        </div>
+
         <div class="briefing-stat-row" id="briefingStats">
           <div class="briefing-stat">
             <div class="briefing-stat-label">Path</div>
@@ -507,7 +556,10 @@
         </details>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
           <div id="citationsList" class="citations-row"></div>
-          <button type="button" id="downloadReportBtn" class="btn btn-sm">Download report</button>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button type="button" id="printReportBtn" class="btn btn-sm">Print / PDF</button>
+            <button type="button" id="downloadReportBtn" class="btn btn-sm">Download JSON</button>
+          </div>
         </div>
       </div>
     </div>
@@ -574,8 +626,23 @@
           </div>
         </div>
         <div class="surface">
-          <div class="surface-head">
+          <div class="surface-head" style="flex-wrap:wrap;gap:8px">
             <h2>Past trips</h2>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <input id="expSearchInput" type="text" placeholder="Search trips…" style="padding:5px 9px;font-size:12px;width:130px" />
+              <select id="expStatusFilter" aria-label="Filter by status" style="padding:5px 8px;font-size:12px">
+                <option value="">All statuses</option>
+                <option value="COMPLETED">Completed</option>
+                <option value="AWAITING_APPROVAL">Awaiting approval</option>
+                <option value="BLOCKED">Blocked</option>
+              </select>
+              <select id="expVerdictFilter" aria-label="Filter by safety" style="padding:5px 8px;font-size:12px">
+                <option value="">All safety</option>
+                <option value="PASS">Pass</option>
+                <option value="NEEDS_REVISION">Revised</option>
+                <option value="BLOCKED">Blocked</option>
+              </select>
+            </div>
           </div>
           <div class="surface-body">
             <div id="expeditionsList" class="log-list">

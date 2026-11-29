@@ -73,6 +73,7 @@ class ExpeditionPlannerAgent(SpecialistAgent):
         destination: str,
         objective: str,
         avoid_edges: set[tuple[str, str]] | None = None,
+        vehicle_mode: str | None = None,
         tool_traces: list[ToolExecution] | None = None,
     ) -> AgentFinding:
         with Timer() as timer:
@@ -90,6 +91,7 @@ class ExpeditionPlannerAgent(SpecialistAgent):
                     origin,
                     destination,
                     avoid_edges=avoid_edges,
+                    vehicle_mode=vehicle_mode,
                     input_summary=f"{origin}->{destination}",
                     tool_traces=tool_traces,
                 )

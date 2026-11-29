@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import json as _json
 import re
 import secrets
@@ -10,6 +11,7 @@ import string
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
+from fastapi.responses import HTMLResponse
 
 from app.agents.llm_client import llm_client
 from app.agents.orchestrator import broadcaster, orchestrator
@@ -18,9 +20,11 @@ from app.api.schemas import (
     CreateUserRequest,
     GenerateUserRequest,
     IncidentCreateRequest,
+    IncidentStatusRequest,
     LoginRequest,
     LoginResponse,
     MissionRequest,
+    SimulateTransferRequest,
     TransferRequest,
 )
 from app.config import settings
@@ -40,8 +44,8 @@ from app.core.telemetry import telemetry
 from app.db.state_store import state_store
 from app.rag.retriever import rag_retriever
 from app.tools.emergency_tools import triage_and_log_emergency
-from app.tools.inventory_tools import execute_stock_transfer
-from app.tools.mapping_api import POLAR_CORRIDORS, fetch_polar_weather
+from app.tools.inventory_tools import execute_stock_transfer, forecast_inventory_shortages
+from app.tools.mapping_api import POLAR_CORRIDORS, VEHICLE_PROFILES, fetch_polar_weather, get_forecast
 
 router = APIRouter()
 
@@ -156,6 +160,8 @@ async def run_mission(
             execute_transfer=payload.execute_transfer,
             is_emergency=payload.is_emergency,
             incident_type=payload.incident_type,
+            vehicle_mode=payload.vehicle_mode,
+            dry_run=payload.dry_run,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
@@ -370,6 +376,8 @@ async def create_mission_endpoint(
             execute_transfer=payload.execute_transfer,
             is_emergency=payload.is_emergency,
             incident_type=payload.incident_type,
+            vehicle_mode=payload.vehicle_mode,
+            dry_run=payload.dry_run,
         )
         return mission.model_dump()
     except PermissionError as exc:
@@ -395,9 +403,83 @@ async def run_mission_endpoint(
 async def list_missions_endpoint(
     limit: int = 30,
     status_filter: str | None = None,
+    station: str | None = None,
+    safety_verdict: str | None = None,
+    q: str | None = None,
     user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_READ)),
 ) -> dict[str, Any]:
-    return {"missions": state_store.list_missions(limit=min(100, limit), status_filter=status_filter)}
+    return {
+        "missions": state_store.list_missions(
+            limit=min(100, limit),
+            status_filter=status_filter,
+            station=station,
+            safety_verdict=safety_verdict,
+            q=q,
+        )
+    }
+
+
+@router.get("/api/missions/{mission_id}/report.html", response_class=HTMLResponse)
+async def mission_report_html(
+    mission_id: str,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_READ)),
+) -> HTMLResponse:
+    mission = state_store.get_mission(mission_id)
+    if not mission:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Mission {mission_id} not found")
+    rep = mission.get("report") or {}
+    findings = state_store.get_mission_findings(mission_id)
+    approvals = state_store.get_mission_approvals(mission_id)
+    route = rep.get("route") or {}
+    wx = rep.get("weather") or {}
+
+    findings_rows = "".join(
+        f"<tr><td><strong>{html.escape(f.get('agent_name',''))}</strong></td>"
+        f"<td>{html.escape(f.get('status',''))}</td>"
+        f"<td>{html.escape(f.get('source_type',''))}</td>"
+        f"<td>{html.escape(f.get('summary',''))}</td></tr>"
+        for f in findings
+    )
+    approval_rows = "".join(
+        f"<tr><td>{html.escape(a.get('approval_id',''))}</td>"
+        f"<td>{html.escape(a.get('action_type',''))}</td>"
+        f"<td>{html.escape(a.get('status',''))}</td>"
+        f"<td>{html.escape(a.get('impact_summary',''))}</td></tr>"
+        for a in approvals
+    ) or "<tr><td colspan='4'>No write actions proposed.</td></tr>"
+
+    body = f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>POLARIS Report — {html.escape(mission_id)}</title>
+<style>
+  body {{ font-family: system-ui, -apple-system, sans-serif; color: #0e1c2f; max-width: 900px; margin: 32px auto; padding: 0 20px; line-height: 1.5; }}
+  h1, h2 {{ margin-bottom: 6px; }} .meta {{ color: #475569; font-size: 13px; margin-bottom: 18px; }}
+  .grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0; }}
+  .card {{ background: #f1f5f9; padding: 10px 12px; border-radius: 8px; }}
+  .lbl {{ font-size: 11px; text-transform: uppercase; color: #64748b; }}
+  table {{ width: 100%; border-collapse: collapse; margin: 12px 0 22px; font-size: 13px; }}
+  th, td {{ border: 1px solid #cbd5e1; padding: 8px; text-align: left; vertical-align: top; }}
+  th {{ background: #e2e8f0; }}
+  .badge {{ display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #dcfce7; color: #166534; }}
+  @media print {{ .no-print {{ display: none; }} }}
+</style></head><body>
+  <button class="no-print" onclick="window.print()" style="float:right;padding:8px 14px;cursor:pointer">Print / Save PDF</button>
+  <h1>POLARIS Mission Report — {html.escape(mission_id)}</h1>
+  <div class="meta">Status: <span class="badge">{html.escape(mission.get('status',''))}</span> · Created by {html.escape(mission.get('created_by',''))} · {html.escape(mission.get('created_at',''))}</div>
+  <p><strong>Objective:</strong> {html.escape(mission.get('objective',''))}</p>
+  <p><strong>Executive Summary:</strong> {html.escape(rep.get('executive_summary',''))}</p>
+  <div class="grid">
+    <div class="card"><div class="lbl">Route (Curated)</div><strong>{html.escape(' -> '.join(route.get('waypoints', [])))}</strong></div>
+    <div class="card"><div class="lbl">Distance (Est.)</div><strong>{html.escape(str(route.get('total_distance_km','—')))} km</strong></div>
+    <div class="card"><div class="lbl">Fuel (Est.)</div><strong>{html.escape(str(route.get('estimated_fuel_liters','—')))} L</strong></div>
+    <div class="card"><div class="lbl">Weather ({html.escape(str(wx.get('source_type','UNKNOWN')))})</div><strong>{html.escape(str(wx.get('flight_condition','—')))} ({html.escape(str(wx.get('temperature_c','—')))}°C)</strong></div>
+  </div>
+  <h2>Specialist Findings &amp; Provenance</h2>
+  <table><thead><tr><th>Specialist</th><th>Status</th><th>Data Source</th><th>Summary</th></tr></thead><tbody>{findings_rows}</tbody></table>
+  <h2>Approvals &amp; Execution Trail</h2>
+  <table><thead><tr><th>Approval ID</th><th>Action</th><th>Status</th><th>Impact</th></tr></thead><tbody>{approval_rows}</tbody></table>
+  <p class="meta">Safety Verdict: <strong>{html.escape(str(rep.get('safety_verdict','—')))}</strong> · Citations: {html.escape(', '.join(rep.get('citations', [])))}</p>
+</body></html>"""
+    return HTMLResponse(content=body)
 
 
 @router.get("/api/missions/{mission_id}")
@@ -479,7 +561,92 @@ async def list_inventory_endpoint(
     low_stock_only: bool = False,
     user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_READ)),
 ) -> dict[str, Any]:
-    return {"inventory": state_store.get_inventory(station_id=station_id, low_stock_only=low_stock_only)}
+    return {
+        "inventory": state_store.get_inventory(station_id=station_id, low_stock_only=low_stock_only),
+        "shortage_forecast": forecast_inventory_shortages(station_id=station_id, horizon_days=14),
+    }
+
+
+@router.get("/api/weather/{station_id}")
+async def get_station_weather_forecast(
+    station_id: str,
+    hours: int = 24,
+) -> dict[str, Any]:
+    try:
+        return await get_forecast(station_id, hours=72 if hours >= 72 else 24)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.get("/api/stations/{station_id}/twin")
+async def get_station_digital_twin(
+    station_id: str,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_READ)),
+) -> dict[str, Any]:
+    stations = state_store.get_stations()
+    station = next((s for s in stations if s["id"] == station_id), None)
+    if not station:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Station {station_id} not found")
+    inv = state_store.get_inventory(station_id=station_id)
+    shortages = forecast_inventory_shortages(station_id=station_id, horizon_days=14)
+    incidents = [i for i in state_store.get_incidents() if i["station_id"] == station_id and i["status"] != "RESOLVED"]
+    corridors = [
+        {"from": a, "to": b, "mode": mode, "risk": risk}
+        for a, b, mode, risk in POLAR_CORRIDORS
+        if a == station_id or b == station_id
+    ]
+    forecast = await get_forecast(station_id, hours=72)
+    return {
+        "station": station,
+        "inventory": inv,
+        "low_stock_count": sum(1 for i in inv if int(i["quantity"]) < int(i["min_threshold"])),
+        "shortage_forecast": shortages,
+        "active_incidents": incidents,
+        "connected_corridors": corridors,
+        "weather_forecast_72h": forecast,
+        "vehicle_profiles": VEHICLE_PROFILES,
+    }
+
+
+@router.post("/api/simulate/transfer")
+async def simulate_transfer_endpoint(
+    payload: SimulateTransferRequest,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_READ)),
+) -> dict[str, Any]:
+    """Non-persistent resource allocation simulator — previews stock & reserve impact without DB writes."""
+    if payload.from_station == payload.to_station:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Origin and destination stations must differ.")
+    inv = state_store.get_inventory()
+    src = next((i for i in inv if i["station_id"] == payload.from_station and i["sku"] == payload.sku), None)
+    dst = next((i for i in inv if i["station_id"] == payload.to_station and i["sku"] == payload.sku), None)
+    src_qty = int(src["quantity"]) if src else 0
+    src_min = int(src["min_threshold"]) if src else 0
+    dst_qty = int(dst["quantity"]) if dst else 0
+    dst_min = int(dst["min_threshold"]) if dst else 0
+    feasible = src is not None and src_qty >= payload.quantity
+    src_after = src_qty - payload.quantity
+    dst_after = dst_qty + payload.quantity
+    breaches_reserve = src_after < src_min
+    return {
+        "simulated": True,
+        "feasible": feasible,
+        "breaches_source_reserve": breaches_reserve,
+        "from_station": payload.from_station,
+        "to_station": payload.to_station,
+        "sku": payload.sku,
+        "quantity": payload.quantity,
+        "source_before": src_qty,
+        "source_after": src_after,
+        "source_min_threshold": src_min,
+        "dest_before": dst_qty,
+        "dest_after": dst_after,
+        "dest_min_threshold": dst_min,
+        "warning": (
+            "Insufficient source stock."
+            if not feasible
+            else (f"Warning: {payload.from_station} drops below reserve ({src_after} < {src_min})." if breaches_reserve else "")
+        ),
+    }
 
 
 @router.get("/api/incidents")
@@ -543,6 +710,22 @@ async def websocket_mission_events(websocket: WebSocket, mission_id: str, since_
         pass
     finally:
         broadcaster.unsubscribe(queue)
+
+
+@router.patch("/api/incidents/{incident_id}/status")
+async def update_incident_status_endpoint(
+    incident_id: str,
+    payload: IncidentStatusRequest,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.EMERGENCY_DISPATCH)),
+) -> dict[str, Any]:
+    try:
+        updated = state_store.update_incident_status(incident_id, payload.status, payload.notes)
+        state_store.append_audit(
+            user.username, user.role.value, "INCIDENT_STATUS", incident_id, updated["status"], payload.notes[:120]
+        )
+        return {"incident": updated}
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
 async def _authenticate_websocket(websocket: WebSocket) -> AuthenticatedUser | None:
