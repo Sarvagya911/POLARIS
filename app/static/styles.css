@@ -613,6 +613,33 @@ h3 { font-size: var(--text-lg); }
 .swatch.ok     { background: var(--teal); }
 .swatch.warn   { background: #ffbd66; }
 .swatch.route  { background: var(--teal); border-radius: 2px; }
+.swatch.alt    { background: var(--violet); border-radius: 2px; }
+
+.route-compare-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.route-alt-chip {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(124,92,191,0.35);
+  background: rgba(124,92,191,0.1);
+  color: var(--ink-mid);
+}
+[data-theme="dark"] .route-alt-chip { color: #d8eaf8; }
+
+.replay-trip {
+  cursor: pointer;
+  transition: transform 0.15s, border-color 0.15s, background 0.15s;
+}
+.replay-trip:hover {
+  transform: translateX(3px);
+  border-left-color: var(--teal) !important;
+}
 
 /* Dispatch panel — floating glass, right edge */
 .dispatch-panel {

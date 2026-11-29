@@ -10,6 +10,7 @@ let authToken   = null;
 let currentUser = null;
 let networkData = { stations: [], corridors: [] };
 let activeRouteWaypoints = [];
+let alternativeRoutes = [];
 let clickMode   = "origin";   // "origin" | "dest"
 let mapPan      = { x: 0, y: 0 };
 let mapScale    = 1;
@@ -496,6 +497,19 @@ function renderPolarMap() {
     activeEdges.add(`${b}::${a}`);
   }
 
+  const altEdges = new Set();
+  (alternativeRoutes || []).slice(1).forEach((alt) => {
+    const wps = alt.waypoints || [];
+    for (let i = 0; i < wps.length - 1; i++) {
+      const k1 = `${wps[i]}::${wps[i + 1]}`;
+      const k2 = `${wps[i + 1]}::${wps[i]}`;
+      if (!activeEdges.has(k1)) {
+        altEdges.add(k1);
+        altEdges.add(k2);
+      }
+    }
+  });
+
   const originSel = document.getElementById("originStation").value;
   const destSel   = document.getElementById("destStation").value;
 
@@ -612,6 +626,10 @@ function renderPolarMap() {
       const mx = ((p1.x + p2.x) / 2).toFixed(1);
       const my = ((p1.y + p2.y) / 2).toFixed(1);
       html += `<circle cx="${mx}" cy="${my}" r="3" fill="#2ee8c0" opacity="0.7" filter="url(#glow-sm)"/>`;
+    } else if (altEdges.has(`${c.from}::${c.to}`)) {
+      html += `<line class="corridor-line" data-from="${esc(c.from)}" data-to="${esc(c.to)}" data-mode="alternative (${esc(c.mode)})" data-risk="${c.risk}" x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}"
+        x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}"
+        stroke="#9b7bf7" stroke-width="2" stroke-opacity="0.78" stroke-dasharray="5 4"/>`;
     } else {
       html += `<line class="corridor-line" data-from="${esc(c.from)}" data-to="${esc(c.to)}" data-mode="${esc(c.mode)}" data-risk="${c.risk}" x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}"
         x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}"
@@ -652,7 +670,8 @@ function renderPolarMap() {
     const ly   = p.y + lbl.dy;
     const isOrig  = s.id === originSel;
     const isDest  = s.id === destSel;
-    const isWarn  = s.status?.includes("CAUTION");
+    const liveCond = window._stationWeather?.[s.id]?.flight_condition || "";
+    const isWarn  = s.status?.includes("CAUTION") || liveCond === "CAUTION" || liveCond === "SEVERE_WHITEOUT";
     const isVessel = s.id.startsWith("VSL");
     const color   = isWarn ? "#ffbd66" : isVessel ? "#8ab4ff" : "#2ee8c0";
 
@@ -1121,90 +1140,7 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
   try {
     const created = await apiFetch("/api/missions", { method: "POST", body: JSON.stringify(payload) });
     const res = await apiFetch(`/api/missions/${created.mission_id}/run`, { method: "POST" });
-    window._lastMissionResult = res;
-
-    // Un-dim with brief delay so the pulse is visible
-    setTimeout(() => dim.classList.remove("active"), 500);
-
-    // Update each of the 5 specialist agent nodes
-    (res.agents_breakdown || []).forEach((ag) => {
-      setAgentCardState(
-        ag.name,
-        ag.status || "DONE",
-        ag.reasoning,
-        `Completed in ${(ag.duration_ms / 1000).toFixed(1)}s · ${ag.source_type || "LIVE"} · click to expand`
-      );
-    });
-
-    // Map route
-    activeRouteWaypoints = res.route.waypoints || [];
-    renderPolarMap();
-
-    document.getElementById("hudRoute").textContent =
-      `${activeRouteWaypoints.map(friendlyName).join(" → ")} (${res.route.total_distance_km} km · ${res.route.estimated_fuel_liters} L fuel)`;
-    document.getElementById("hudWeather").textContent =
-      `${res.weather.flight_condition} · ${res.weather.temperature_c}°C · ${res.weather.wind_kmh} km/h (${res.weather.source_type || "FALLBACK"})`;
-    window._stationWeather = window._stationWeather || {};
-    window._stationWeather[payload.destination_station] = res.weather;
-    document.getElementById("reopenBriefingBtn")?.classList.remove("hidden");
-
-    // Commander briefing sheet
-    const sheet = document.getElementById("briefingBar");
-    sheet.classList.add("open");
-    sheet.setAttribute("aria-hidden", "false");
-
-    document.getElementById("briefingId").textContent   = `${res.mission_id} · ${res.status === "AWAITING_APPROVAL" ? "Waiting for your approval" : res.status}`;
-    document.getElementById("summaryText").textContent  = buildHumanSummary(res, payload);
-    const techEl = document.getElementById("techDetailsText");
-    if (techEl) techEl.textContent = res.summary;
-
-    const vBadge = document.getElementById("validationBadge");
-    if (res.safety_verdict === "BLOCKED" || res.status === "BLOCKED") {
-      vBadge.textContent = "Blocked for safety";
-      vBadge.className = "status-pill warn";
-    } else if (!res.validation.is_grounded) {
-      vBadge.textContent = "Needs review";
-      vBadge.className = "status-pill warn";
-    } else {
-      vBadge.textContent = "Safety passed";
-      vBadge.className = "status-pill ok";
-    }
-
-    const srcBadge = document.getElementById("weatherSourceBadge");
-    if (srcBadge && res.weather) {
-      const isLive = res.weather.source_type === "LIVE";
-      srcBadge.textContent = `Weather source: ${res.weather.source} (${res.weather.source_type || "FALLBACK"})`;
-      srcBadge.className = `source-badge ${isLive ? "" : "fallback"}`;
-    }
-
-    renderApprovalsPanel(res.mission_id, res.approvals || []);
-
-    document.getElementById("briefingMeta").textContent =
-      `Planned in ${(res.duration_ms / 1000).toFixed(1)}s` + (res.revision_count ? ` · ${res.revision_count} revision(s)` : "");
-
-    document.getElementById("citationsList").innerHTML = (res.citations || [])
-      .map((c) => `<span class="citation-chip" title="Open in SOP knowledge base">${esc(c)}</span>`)
-      .join("");
-    document.querySelectorAll("#citationsList .citation-chip").forEach((chip) => {
-      chip.addEventListener("click", () => {
-        sheet.classList.remove("open");
-        sheet.setAttribute("aria-hidden", "true");
-        switchView("comms");
-        const q = chip.textContent.trim();
-        document.getElementById("ragQuery").value = q;
-        runSopSearch(q);
-      });
-    });
-
-    // Fill stat row
-    document.getElementById("statRoute").textContent =
-      activeRouteWaypoints.length ? activeRouteWaypoints.map(friendlyName).join(" → ") : "—";
-    document.getElementById("statDist").textContent =
-      res.route.total_distance_km ? `${res.route.total_distance_km} km` : "—";
-    document.getElementById("statFuel").textContent =
-      res.route.estimated_fuel_liters ? `${res.route.estimated_fuel_liters} L` : "—";
-    document.getElementById("statWeather").textContent =
-      res.weather.flight_condition || "—";
+    renderMissionResult(res, payload.origin_station, payload.destination_station);
 
     showToast("Mission plan ready — see details below", "success");
     await refreshAllState();
@@ -1220,6 +1156,157 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
     btn.textContent = "Plan & send now";
   }
 });
+
+// ── Shared Mission Renderer & Replay ──────────────────────────
+function renderMissionResult(res, origStation, destStation) {
+  window._lastMissionResult = res;
+  const dim = document.getElementById("missionDim");
+  setTimeout(() => dim?.classList.remove("active"), 500);
+
+  if (origStation) document.getElementById("originStation").value = origStation;
+  if (destStation) document.getElementById("destStation").value = destStation;
+  updateSelectionHud();
+
+  (res.agents_breakdown || []).forEach((ag) => {
+    setAgentCardState(
+      ag.name,
+      ag.status || "DONE",
+      ag.reasoning,
+      `Completed in ${(ag.duration_ms / 1000).toFixed(1)}s · ${ag.source_type || "LIVE"} · click to expand`
+    );
+  });
+
+  activeRouteWaypoints = res.route?.waypoints || [];
+  alternativeRoutes    = res.alternative_routes || [];
+  renderPolarMap();
+
+  document.getElementById("hudRoute").textContent =
+    `${activeRouteWaypoints.map(friendlyName).join(" → ")} (${res.route?.total_distance_km ?? "?"} km · ${res.route?.estimated_fuel_liters ?? "?"} L fuel)`;
+  if (res.weather) {
+    document.getElementById("hudWeather").textContent =
+      `${res.weather.flight_condition} · ${res.weather.temperature_c}°C · ${res.weather.wind_kmh} km/h (${res.weather.source_type || "FALLBACK"})`;
+    window._stationWeather = window._stationWeather || {};
+    window._stationWeather[destStation] = res.weather;
+  }
+  document.getElementById("reopenBriefingBtn")?.classList.remove("hidden");
+
+  const sheet = document.getElementById("briefingBar");
+  sheet.classList.add("open");
+  sheet.setAttribute("aria-hidden", "false");
+
+  document.getElementById("briefingId").textContent  = `${res.mission_id} · ${res.status === "AWAITING_APPROVAL" ? "Waiting for your approval" : res.status}`;
+  document.getElementById("summaryText").textContent = buildHumanSummary(res, { destination_station: destStation });
+  const techEl = document.getElementById("techDetailsText");
+  if (techEl) techEl.textContent = res.summary || "";
+
+  const cmpRow = document.getElementById("routeCompareRow");
+  if (cmpRow) {
+    if (alternativeRoutes.length > 1) {
+      cmpRow.classList.remove("hidden");
+      cmpRow.innerHTML = alternativeRoutes.map((alt, i) => `
+        <span class="route-alt-chip">
+          ${i === 0 ? "★ Primary" : `Alt ${i}`}: ${(alt.waypoints || []).map(friendlyName).join(" → ")} (${alt.total_distance_km} km · ${alt.estimated_fuel_liters} L)
+        </span>`).join("");
+    } else {
+      cmpRow.classList.add("hidden");
+      cmpRow.innerHTML = "";
+    }
+  }
+
+  const vBadge = document.getElementById("validationBadge");
+  if (res.safety_verdict === "BLOCKED" || res.status === "BLOCKED") {
+    vBadge.textContent = "Blocked for safety";
+    vBadge.className = "status-pill warn";
+  } else if (res.validation && !res.validation.is_grounded) {
+    vBadge.textContent = "Needs review";
+    vBadge.className = "status-pill warn";
+  } else {
+    vBadge.textContent = "Safety passed";
+    vBadge.className = "status-pill ok";
+  }
+
+  const srcBadge = document.getElementById("weatherSourceBadge");
+  if (srcBadge && res.weather) {
+    const isLive = res.weather.source_type === "LIVE";
+    srcBadge.textContent = `Weather source: ${res.weather.source} (${res.weather.source_type || "FALLBACK"})`;
+    srcBadge.className = `source-badge ${isLive ? "" : "fallback"}`;
+  }
+
+  renderApprovalsPanel(res.mission_id, res.approvals || []);
+
+  document.getElementById("briefingMeta").textContent =
+    `Planned in ${((res.duration_ms || 0) / 1000).toFixed(1)}s` + (res.revision_count ? ` · ${res.revision_count} revision(s)` : "");
+
+  document.getElementById("citationsList").innerHTML = (res.citations || [])
+    .map((c) => `<span class="citation-chip" title="Open in SOP knowledge base">${esc(c)}</span>`)
+    .join("");
+  document.querySelectorAll("#citationsList .citation-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      sheet.classList.remove("open");
+      sheet.setAttribute("aria-hidden", "true");
+      switchView("comms");
+      const q = chip.textContent.trim();
+      document.getElementById("ragQuery").value = q;
+      runSopSearch(q);
+    });
+  });
+
+  document.getElementById("statRoute").textContent =
+    activeRouteWaypoints.length ? activeRouteWaypoints.map(friendlyName).join(" → ") : "—";
+  document.getElementById("statDist").textContent =
+    res.route?.total_distance_km ? `${res.route.total_distance_km} km` : "—";
+  document.getElementById("statFuel").textContent =
+    res.route?.estimated_fuel_liters ? `${res.route.estimated_fuel_liters} L` : "—";
+  document.getElementById("statWeather").textContent =
+    res.weather?.flight_condition || "—";
+}
+
+async function replayMission(missionId) {
+  try {
+    const data = await apiFetch(`/api/missions/${encodeURIComponent(missionId)}`);
+    const m = data.mission;
+    const rep = m.report || {};
+    const findings = data.findings || rep.findings || [];
+    const latest = {};
+    findings.forEach((f) => { latest[f.agent_name] = f; });
+    const breakdown = ["ExpeditionPlanner", "WeatherRiskAgent", "InventoryAgent", "EmergencyCoordinator", "SafetyComplianceAgent"]
+      .filter((n) => latest[n])
+      .map((n) => {
+        const f = latest[n];
+        return {
+          name: f.agent_name,
+          role: f.role,
+          status: f.status,
+          duration_ms: f.duration_ms || 0,
+          source_type: f.source_type || "LIVE",
+          reasoning: f.summary,
+        };
+      });
+    const plannerStruct = latest["ExpeditionPlanner"]?.structured_data || {};
+    const synth = {
+      mission_id: m.mission_id,
+      status: m.status,
+      safety_verdict: rep.safety_verdict || "PASS",
+      safety_reasons: rep.safety_reasons || [],
+      revision_count: m.revision_count || 0,
+      route: rep.route || plannerStruct.route || {},
+      alternative_routes: plannerStruct.alternative_routes || [],
+      weather: rep.weather || {},
+      inventory: rep.inventory || {},
+      approvals: data.approvals || rep.approvals || [],
+      citations: rep.citations || [],
+      summary: rep.executive_summary || "",
+      validation: { is_grounded: !(rep.warnings && rep.warnings.length) },
+      agents_breakdown: breakdown,
+      duration_ms: breakdown.reduce((s, x) => s + Number(x.duration_ms || 0), 0),
+    };
+    switchView("operations");
+    renderMissionResult(synth, m.origin_station, m.destination_station);
+    showToast(`Replaying ${m.mission_id} on map`, "info", 2500);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
 
 // ── Approvals Panel & Report Download ─────────────────────────
 function renderApprovalsPanel(missionId, approvals) {
@@ -1386,18 +1473,21 @@ async function refreshAllState() {
            <p>No active incidents. All stations nominal.</p>
          </div>`;
 
-    // Expeditions
+    // Expeditions (clickable to replay on map)
     const expList = document.getElementById("expeditionsList");
     expList.innerHTML = state.expeditions.length
       ? state.expeditions.map((exp) => `
-          <div class="log-entry ok">
-            <div class="log-meta">${exp.id} · ${exp.status} · ${exp.origin_station} → ${exp.destination_station}</div>
+          <div class="log-entry ok replay-trip" data-id="${esc(exp.id)}" title="Click to replay on map">
+            <div class="log-meta">${exp.id} · <strong>${exp.status}</strong> · ${friendlyName(exp.origin_station)} → ${friendlyName(exp.destination_station)} <span style="float:right;color:var(--teal-dim)">Replay on map ↗</span></div>
             <div>${esc(exp.summary)}</div>
           </div>`).join("")
       : `<div class="empty-state">
            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>
-           <p>No missions dispatched yet.</p>
+           <p>No trips sent yet.</p>
          </div>`;
+    expList.querySelectorAll(".replay-trip").forEach((el) => {
+      el.addEventListener("click", () => replayMission(el.dataset.id));
+    });
 
     window._cachedInventory = state.inventory;
     window._cachedLowStock  = state.low_stock;
@@ -1416,11 +1506,17 @@ async function refreshAllState() {
       ? latPts.map((v, idx) => `${idx === 0 ? "M" : "L"}${(idx * (140 / (latPts.length - 1))).toFixed(1)},${(28 - (v / maxLat) * 24).toFixed(1)}`).join(" ")
       : "M0,20 L140,20";
 
+    const sv = tel.safety_verdicts || { PASS: 0, NEEDS_REVISION: 0, BLOCKED: 0 };
+    const svTotal = Math.max(1, sv.PASS + sv.NEEDS_REVISION + sv.BLOCKED);
+    const passW = Math.round((sv.PASS / svTotal) * 140);
+    const revW  = Math.round((sv.NEEDS_REVISION / svTotal) * 140);
+    const blkW  = Math.max(0, 140 - passW - revW);
+
     const telItems = [
       { label: "Trips completed",       val: tel.total_missions,            delta: "total sent", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><rect x="0" y="18" width="18" height="12" rx="3" fill="var(--teal)" opacity=".35"/><rect x="24" y="12" width="18" height="18" rx="3" fill="var(--teal)" opacity=".55"/><rect x="48" y="6" width="18" height="24" rx="3" fill="var(--teal)" opacity=".85"/></svg>` },
       { label: "Checks & AI calls",     val: tel.total_tool_calls,          delta: "route, stock & weather", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><path d="M0,24 Q35,8 70,18 T140,6" fill="none" stroke="var(--violet)" stroke-width="2"/></svg>` },
       { label: "Average speed",         val: `${(tel.avg_mission_latency_ms / 1000).toFixed(2)} s`, delta: "time per trip plan", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><path d="${sparkPath}" fill="none" stroke="var(--teal)" stroke-width="2" stroke-linecap="round"/></svg>` },
-      { label: "AI words processed",    val: tel.total_tokens_estimated,    delta: "total across all trips", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><rect x="0" y="22" width="140" height="4" rx="2" fill="var(--ice-dim)"/><rect x="0" y="22" width="${Math.min(140, Math.max(12, tel.total_tokens_estimated / 100))}" height="4" rx="2" fill="var(--teal)"/></svg>` },
+      { label: "Safety verdicts",       val: `${sv.PASS} / ${sv.NEEDS_REVISION} / ${sv.BLOCKED}`, delta: "Pass / Revised / Blocked", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><rect x="0" y="18" width="${passW}" height="8" rx="2" fill="var(--teal)"/><rect x="${passW}" y="18" width="${revW}" height="8" fill="#fbbf24"/><rect x="${passW + revW}" y="18" width="${blkW}" height="8" rx="2" fill="var(--coral)"/></svg>` },
       { label: "Blocked unsafe inputs", val: tel.blocked_injections,        delta: "security protection", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><rect x="0" y="22" width="140" height="4" rx="2" fill="var(--ice-dim)"/><rect x="0" y="22" width="${Math.min(140, tel.blocked_injections * 24)}" height="4" rx="2" fill="var(--coral)"/></svg>` },
       { label: "Accuracy warnings",     val: tel.hallucination_flags,       delta: "fact-check flags", svg: `<svg class="sparkline" width="140" height="30" viewBox="0 0 140 30"><circle cx="12" cy="18" r="5" fill="${tel.hallucination_flags ? "var(--coral)" : "var(--teal)"}" opacity=".8"/></svg>` },
     ];
@@ -1767,6 +1863,16 @@ async function bootstrap() {
 
   initAuroraCanvas();
   connectWebSocket();
+
+  // Background live weather auto-scan for all 6 stations on load
+  apiFetch("/api/weather/all")
+    .then((wx) => {
+      if (wx && wx.weather) {
+        window._stationWeather = { ...(window._stationWeather || {}), ...wx.weather };
+        renderPolarMap();
+      }
+    })
+    .catch(() => {});
 }
 
 bootstrap();

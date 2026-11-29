@@ -40,7 +40,7 @@ from app.db.state_store import state_store
 from app.rag.retriever import rag_retriever
 from app.tools.emergency_tools import triage_and_log_emergency
 from app.tools.inventory_tools import execute_stock_transfer
-from app.tools.mapping_api import POLAR_CORRIDORS
+from app.tools.mapping_api import POLAR_CORRIDORS, fetch_polar_weather
 
 router = APIRouter()
 
@@ -76,6 +76,21 @@ async def get_network_topology() -> dict[str, Any]:
         for s in state_store.get_stations()
     ]
     return {"stations": stations, "corridors": corridors}
+
+
+@router.get("/api/weather/all")
+async def get_all_station_weather() -> dict[str, Any]:
+    """Fetch current polar weather concurrently for all stations (live or fallback)."""
+    stations = state_store.get_stations()
+    results = await asyncio.gather(
+        *(fetch_polar_weather(s["id"]) for s in stations),
+        return_exceptions=True,
+    )
+    weather_map: dict[str, Any] = {}
+    for stn, res in zip(stations, results):
+        if isinstance(res, dict):
+            weather_map[stn["id"]] = res
+    return {"weather": weather_map}
 
 
 @router.post("/api/auth/login", response_model=LoginResponse)
@@ -180,7 +195,17 @@ async def search_rag(
 async def get_telemetry(
     user: AuthenticatedUser = Depends(require_permissions(Permission.TELEMETRY_READ)),
 ) -> dict[str, Any]:
-    return telemetry.snapshot()
+    snap = telemetry.snapshot()
+    verdicts = {"PASS": 0, "NEEDS_REVISION": 0, "BLOCKED": 0}
+    for m in state_store.list_missions(limit=100):
+        rep = m.get("report") or {}
+        v = rep.get("safety_verdict")
+        if v in verdicts:
+            verdicts[v] += 1
+        elif m.get("status") == "BLOCKED":
+            verdicts["BLOCKED"] += 1
+    snap["safety_verdicts"] = verdicts
+    return snap
 
 
 @router.post("/api/demo/reset")
