@@ -321,35 +321,34 @@ function renderPolarMap() {
   html += `<circle cx="340" cy="215" r="208" fill="url(#aurora-rib)" opacity="0.9"/>`;
   html += `<circle cx="340" cy="215" r="170" fill="url(#ice-glow)" opacity="0.6"/>`;
 
-  // ── Antarctic continent (projected from real coastal lat/lon waypoints) ──
+  // ── Antarctic continent (accurate polar azimuthal coastline) ──
   const COAST_POINTS = [
-    [-69.8, 0], [-69.5, 12], [-69.0, 25], [-68.2, 42], [-67.6, 58],
-    [-69.2, 68], [-71.8, 70], [-69.0, 77], [-67.0, 92], [-66.5, 112],
-    [-66.8, 134], [-68.5, 152], [-71.5, 168], [-77.5, 168], [-78.8, 178],
-    [-78.5, -162], [-75.5, -145], [-74.0, -125], [-73.2, -102], [-72.0, -82],
-    [-69.5, -72], [-66.5, -67], [-64.0, -61], [-65.5, -59], [-71.0, -61],
-    [-75.8, -56], [-77.2, -40], [-74.5, -24], [-71.5, -12]
+    [-70.0, 0], [-70.0, 6], [-70.7, 12], [-70.1, 20], [-70.3, 28], [-68.8, 34], [-69.6, 39], [-67.9, 44],
+    [-67.6, 50], [-67.3, 58], [-67.6, 63], [-68.5, 68], [-69.6, 70], [-71.5, 70], [-69.3, 76.5], [-68.5, 78],
+    [-66.5, 85], [-66.5, 92], [-66.2, 100], [-66.4, 110], [-66.7, 120], [-66.8, 130], [-66.7, 140], [-68.0, 148],
+    [-69.5, 158], [-71.2, 170], [-73.5, 169], [-75.2, 163], [-77.8, 166.5], [-78.5, 175], [-78.2, -172], [-77.6, -158],
+    [-76.5, -148], [-74.8, -136], [-74.2, -124], [-74.5, -110], [-75.0, -101], [-73.2, -98], [-72.6, -88],
+    [-73.5, -78], [-71.5, -74], [-69.2, -71], [-67.5, -67.8], [-65.5, -64], [-63.3, -57.5], [-64.5, -57.5],
+    [-66.2, -61], [-68.5, -62.5], [-71.2, -61], [-74.8, -61.5], [-77.8, -58], [-78.0, -45], [-77.6, -35],
+    [-75.5, -26], [-73.2, -20], [-71.5, -12], [-70.5, -6]
   ];
   const coastXY = COAST_POINTS.map(([lat, lon]) => projectPolar(lat, lon));
-  let land = "";
-  coastXY.forEach((pt, idx) => {
-    const next = coastXY[(idx + 1) % coastXY.length];
-    const mx = ((pt.x + next.x) / 2).toFixed(1);
-    const my = ((pt.y + next.y) / 2).toFixed(1);
-    if (idx === 0) {
-      const prev = coastXY[coastXY.length - 1];
-      const sx = ((prev.x + pt.x) / 2).toFixed(1);
-      const sy = ((prev.y + pt.y) / 2).toFixed(1);
-      land += `M${sx},${sy} Q${pt.x.toFixed(1)},${pt.y.toFixed(1)} ${mx},${my}`;
-    } else {
-      land += ` Q${pt.x.toFixed(1)},${pt.y.toFixed(1)} ${mx},${my}`;
-    }
-  });
-  html += `<path d="${land}Z" fill="url(#land-fill)" stroke="#8ab8e0" stroke-opacity=".42" stroke-width="1.3" filter="url(#glow-sm)"/>`;
+  const land = coastXY.map((pt, i) => `${i ? "L" : "M"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
+  html += `<path d="${land} Z" fill="url(#land-fill)" stroke="#8ab8e0" stroke-opacity=".5" stroke-width="1.2" stroke-linejoin="round" filter="url(#glow-sm)"/>`;
 
-  // Ross & Weddell ice shelf hints
-  const rossPts = [[-77.2, 167], [-78.6, 176], [-78.3, -166]].map(([la, lo]) => projectPolar(la, lo));
-  html += `<path d="M${rossPts[0].x.toFixed(1)},${rossPts[0].y.toFixed(1)} Q${rossPts[1].x.toFixed(1)},${rossPts[1].y.toFixed(1)} ${rossPts[2].x.toFixed(1)},${rossPts[2].y.toFixed(1)}" fill="none" stroke="#b0d8f8" stroke-opacity=".35" stroke-width="2" stroke-dasharray="4 3"/>`;
+  // Major ice shelves (Ross, Ronne-Filchner, Amery)
+  const SHELVES = [
+    [[-77.8, 166.5], [-78.5, 175], [-78.2, -172], [-77.6, -158], [-81.5, -162], [-83.0, 175], [-80.5, 163]],
+    [[-74.8, -61.5], [-77.8, -58], [-78.0, -45], [-77.6, -35], [-81.0, -42], [-81.5, -58], [-78.5, -63]],
+    [[-69.6, 70], [-71.5, 70], [-72.2, 68.5], [-70.6, 68.0]],
+  ];
+  SHELVES.forEach((poly) => {
+    const d = poly.map(([la, lo], i) => {
+      const pt = projectPolar(la, lo);
+      return `${i ? "L" : "M"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
+    }).join(" ");
+    html += `<path d="${d} Z" fill="#cde8ff" fill-opacity=".14" stroke="#b0d8f8" stroke-opacity=".35" stroke-width="0.9" stroke-dasharray="3 2"/>`;
+  });
 
   // ── Graticules ──
   [80, 75, 70, 65].forEach((latDeg) => {
@@ -1016,7 +1015,7 @@ document.getElementById("invViewToggle")?.addEventListener("click", () => {
 (function initMapPanZoom() {
   const svg = document.getElementById("polarMap");
   if (!svg) return;
-  const baseBox = { x: 95, y: 30, w: 540, h: 385 };
+  const baseBox = { x: 40, y: 15, w: 600, h: 410 };
   let box = { ...baseBox };
 
   function applyBox() {
