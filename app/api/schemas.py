@@ -35,3 +35,16 @@ class TransferRequest(BaseModel):
     to_station: str
     sku: str
     quantity: int = Field(..., gt=0)
+    action_id: str | None = Field(default=None)
+
+
+class ApprovalDecisionRequest(BaseModel):
+    approval_id: str | None = Field(default=None)
+    reason: str = Field(default="")
+
+
+class IncidentCreateRequest(BaseModel):
+    station_id: str
+    incident_type: str = Field(default="EMERGENCY_RESCUE")
+    severity: str = Field(default="HIGH")
+    description: str = Field(..., min_length=3, max_length=500)

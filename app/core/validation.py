@@ -62,3 +62,23 @@ def validate_agent_output(
         verified_stations=sorted(mentioned_codes & known_station_ids),
         verified_citations=rag_citations,
     )
+
+
+def validate_structured_findings(
+    findings: list[dict[str, Any]],
+    known_station_ids: set[str],
+) -> list[str]:
+    """Inspect structured agent findings for missing evidence or unknown station IDs."""
+    warnings: list[str] = []
+    for f in findings:
+        data = f.get("structured_data", {})
+        route = data.get("route") or {}
+        for wp in route.get("waypoints", []):
+            if wp not in known_station_ids:
+                warnings.append(f"{f.get('agent_name')}: unknown waypoint {wp}")
+        if f.get("status") == "DONE" and f.get("agent_name") != "EmergencyCoordinator":
+            if not f.get("tools_used") and not f.get("evidence_refs"):
+                warnings.append(f"{f.get('agent_name')}: completed without tool trace or evidence.")
+    if warnings:
+        telemetry.record_hallucination_flag()
+    return warnings

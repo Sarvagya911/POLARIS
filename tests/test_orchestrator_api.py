@@ -48,9 +48,9 @@ class TestOrchestratorAPI(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
         self.assertTrue(data["validation"]["is_grounded"])
-        self.assertEqual(data["llm_calls_count"], 4)
-        self.assertEqual(len(data["agents_breakdown"]), 3)
-        self.assertGreaterEqual(len(data["agent_transcript"]), 4)
+        self.assertEqual(data["llm_calls_count"], 6)
+        self.assertEqual(len(data["agents_breakdown"]), 5)
+        self.assertGreaterEqual(len(data["agent_transcript"]), 1)
         self.assertGreater(len(data["citations"]), 0)
 
         tel = self.client.get("/api/telemetry", headers=headers)

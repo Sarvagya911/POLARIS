@@ -8,7 +8,14 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
 
 from app.agents.orchestrator import broadcaster, orchestrator
-from app.api.schemas import LoginRequest, LoginResponse, MissionRequest, TransferRequest
+from app.api.schemas import (
+    ApprovalDecisionRequest,
+    IncidentCreateRequest,
+    LoginRequest,
+    LoginResponse,
+    MissionRequest,
+    TransferRequest,
+)
 from app.config import settings
 from app.core.security import (
     ROLE_PERMISSIONS,
@@ -22,6 +29,7 @@ from app.core.security import (
 from app.core.telemetry import telemetry
 from app.db.state_store import state_store
 from app.rag.retriever import rag_retriever
+from app.tools.emergency_tools import triage_and_log_emergency
 from app.tools.inventory_tools import execute_stock_transfer
 from app.tools.mapping_api import POLAR_CORRIDORS
 
@@ -172,6 +180,189 @@ async def get_audit(
     user: AuthenticatedUser = Depends(require_permissions(Permission.AUDIT_READ)),
 ) -> dict[str, Any]:
     return {"logs": state_store.get_audit_logs(limit=limit)}
+
+
+# ── Phase 5: Mission Lifecycle, Approvals, Resources & Replay ─────────────────
+
+
+@router.post("/api/missions")
+async def create_mission_endpoint(
+    payload: MissionRequest,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.MISSION_PLAN)),
+) -> dict[str, Any]:
+    try:
+        mission = await orchestrator.create_mission(
+            user=user,
+            objective=payload.objective,
+            origin_station=payload.origin_station,
+            destination_station=payload.destination_station,
+            required_sku=payload.required_sku,
+            required_qty=payload.required_qty,
+            execute_transfer=payload.execute_transfer,
+            is_emergency=payload.is_emergency,
+            incident_type=payload.incident_type,
+        )
+        return mission.model_dump()
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.post("/api/missions/{mission_id}/run")
+async def run_mission_endpoint(
+    mission_id: str,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.MISSION_PLAN)),
+) -> dict[str, Any]:
+    try:
+        return await orchestrator.run_mission_workflow(mission_id=mission_id, user=user, auto_approve_legacy=False)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.get("/api/missions")
+async def list_missions_endpoint(
+    limit: int = 30,
+    status_filter: str | None = None,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_READ)),
+) -> dict[str, Any]:
+    return {"missions": state_store.list_missions(limit=min(100, limit), status_filter=status_filter)}
+
+
+@router.get("/api/missions/{mission_id}")
+async def get_mission_endpoint(
+    mission_id: str,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_READ)),
+) -> dict[str, Any]:
+    mission = state_store.get_mission(mission_id)
+    if not mission:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Mission {mission_id} not found")
+    return {
+        "mission": mission,
+        "findings": state_store.get_mission_findings(mission_id),
+        "tool_executions": state_store.get_mission_tool_executions(mission_id),
+        "approvals": state_store.get_mission_approvals(mission_id),
+        "events": state_store.get_mission_events(mission_id),
+    }
+
+
+@router.get("/api/missions/{mission_id}/events")
+async def get_mission_events_endpoint(
+    mission_id: str,
+    since_event_id: str | None = None,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_READ)),
+) -> dict[str, Any]:
+    return {"mission_id": mission_id, "events": state_store.get_mission_events(mission_id, since_event_id=since_event_id)}
+
+
+@router.post("/api/missions/{mission_id}/approve")
+async def approve_mission_endpoint(
+    mission_id: str,
+    payload: ApprovalDecisionRequest,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.MISSION_PLAN)),
+) -> dict[str, Any]:
+    try:
+        return await orchestrator.approve_mission_action(mission_id, payload.approval_id, user)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.post("/api/missions/{mission_id}/reject")
+async def reject_mission_endpoint(
+    mission_id: str,
+    payload: ApprovalDecisionRequest,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.MISSION_PLAN)),
+) -> dict[str, Any]:
+    try:
+        return await orchestrator.reject_mission_action(mission_id, payload.approval_id, user, payload.reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.post("/api/missions/{mission_id}/cancel")
+async def cancel_mission_endpoint(
+    mission_id: str,
+    payload: ApprovalDecisionRequest,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.MISSION_PLAN)),
+) -> dict[str, Any]:
+    try:
+        return await orchestrator.cancel_mission(mission_id, user, payload.reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.get("/api/stations")
+async def list_stations_endpoint(q: str | None = None) -> dict[str, Any]:
+    stations = state_store.get_stations()
+    if q:
+        ql = q.lower()
+        stations = [s for s in stations if ql in s["id"].lower() or ql in s["name"].lower() or ql in s["region"].lower()]
+    return {"stations": stations}
+
+
+@router.get("/api/inventory")
+async def list_inventory_endpoint(
+    station_id: str | None = None,
+    low_stock_only: bool = False,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_READ)),
+) -> dict[str, Any]:
+    return {"inventory": state_store.get_inventory(station_id=station_id, low_stock_only=low_stock_only)}
+
+
+@router.get("/api/incidents")
+async def list_incidents_endpoint(
+    station_id: str | None = None,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_READ)),
+) -> dict[str, Any]:
+    incidents = state_store.get_incidents()
+    if station_id:
+        incidents = [i for i in incidents if i["station_id"] == station_id]
+    return {"incidents": incidents}
+
+
+@router.post("/api/incidents")
+async def create_incident_endpoint(
+    payload: IncidentCreateRequest,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.EMERGENCY_DISPATCH)),
+) -> dict[str, Any]:
+    try:
+        res = triage_and_log_emergency(
+            station_id=payload.station_id,
+            incident_type=payload.incident_type,
+            severity=payload.severity,
+            description=payload.description,
+            simulated=True,
+        )
+        state_store.append_audit(
+            user.username, user.role.value, "INCIDENT_CREATED", payload.station_id, "SUCCESS", payload.description[:120]
+        )
+        return res
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.websocket("/ws/missions/{mission_id}")
+async def websocket_mission_events(websocket: WebSocket, mission_id: str, since_event_id: str | None = None) -> None:
+    await websocket.accept()
+    queue = broadcaster.subscribe()
+    try:
+        for past in state_store.get_mission_events(mission_id, since_event_id=since_event_id):
+            await websocket.send_json({"event": past["event_type"], **past})
+        while True:
+            try:
+                event = await asyncio.wait_for(queue.get(), timeout=25.0)
+                if event.get("mission_id") == mission_id:
+                    await websocket.send_json(event)
+            except asyncio.TimeoutError:
+                await websocket.send_json({"event": "heartbeat", "mission_id": mission_id, "payload": {}})
+    except WebSocketDisconnect:
+        pass
+    finally:
+        broadcaster.unsubscribe(queue)
 
 
 @router.websocket("/ws/events")

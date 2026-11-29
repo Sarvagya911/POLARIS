@@ -593,9 +593,30 @@ function initAuroraCanvas() {
 }
 
 // ── Agent node state ──────────────────────────────────────────
+const AGENT_LIST = [
+  "ExpeditionPlanner",
+  "WeatherRiskAgent",
+  "InventoryAgent",
+  "EmergencyCoordinator",
+  "SafetyComplianceAgent",
+];
+
+const STATUS_LABELS = {
+  QUEUED: "Waiting to start",
+  RUNNING: "Working",
+  REASONING: "Working",
+  TOOL_RUNNING: "Checking data",
+  WAITING_FOR_AGENT: "Waiting for another specialist",
+  NEEDS_INPUT: "Needs your input",
+  DONE: "Assessment complete",
+  VERIFIED: "Assessment complete",
+  NEEDS_REVISION: "Revising recommendation",
+  BLOCKED: "Blocked for safety / permission",
+  FAILED: "Could not complete",
+  STANDBY: "Waiting to start",
+};
+
 function setAgentCardState(agentName, status, text, meta) {
-  // ID pattern: card-, status-, body-, meta-
-  const card    = document.getElementById(`card-${agentName}`);
   const pill    = document.getElementById(`status-${agentName}`);
   const bodyEl  = document.getElementById(`body-${agentName}`);
   const metaEl  = document.getElementById(`meta-${agentName}`);
@@ -605,35 +626,26 @@ function setAgentCardState(agentName, status, text, meta) {
 
   const upper = String(status).toUpperCase();
   pill.className = "status-pill";
+  pill.textContent = STATUS_LABELS[upper] || status;
 
-  if (upper === "REASONING") {
+  if (upper === "REASONING" || upper === "RUNNING" || upper === "TOOL_RUNNING") {
     pill.classList.add("reasoning");
-    pill.textContent = "Checking…";
     ringEl?.classList.add("reasoning");
     ringEl?.classList.remove("done");
   } else if (upper === "DONE" || upper === "VERIFIED") {
     pill.classList.add("ok");
-    pill.textContent = "Done ✓";
     ringEl?.classList.remove("reasoning");
     ringEl?.classList.add("done");
+  } else if (upper === "BLOCKED" || upper === "FAILED" || upper === "NEEDS_REVISION") {
+    pill.classList.add("warn");
+    ringEl?.classList.remove("reasoning", "done");
   } else {
-    pill.textContent = status === "Standby" ? "Ready" : status;
     ringEl?.classList.remove("reasoning", "done");
   }
 
   if (text && bodyEl) {
     bodyEl.classList.add("streaming");
-    // Progressive text reveal
-    bodyEl.textContent = "";
-    let i = 0;
-    const words = text.split(" ");
-    function typeNext() {
-      if (i < words.length) {
-        bodyEl.textContent += (i > 0 ? " " : "") + words[i++];
-        setTimeout(typeNext, 15);
-      }
-    }
-    typeNext();
+    bodyEl.textContent = text;
   }
   if (meta && metaEl) metaEl.textContent = meta;
 }
@@ -730,9 +742,9 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
   const dim = document.getElementById("missionDim");
   dim.classList.add("active");
 
-  // Set all agents to reasoning
-  ["ExpeditionPlanner", "InventoryAgent", "EmergencyCoordinator"].forEach((a) =>
-    setAgentCardState(a, "Reasoning", "Checking routes, stock, and safety…")
+  // Set all 5 specialist agents to working
+  AGENT_LIST.forEach((a) =>
+    setAgentCardState(a, "RUNNING", "Checking routes, weather, stock, and safety…")
   );
 
   const payload = {
@@ -746,18 +758,20 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
   };
 
   try {
-    const res = await apiFetch("/api/mission", { method: "POST", body: JSON.stringify(payload) });
+    const created = await apiFetch("/api/missions", { method: "POST", body: JSON.stringify(payload) });
+    const res = await apiFetch(`/api/missions/${created.mission_id}/run`, { method: "POST" });
+    window._lastMissionResult = res;
 
     // Un-dim with brief delay so the pulse is visible
-    setTimeout(() => dim.classList.remove("active"), 600);
+    setTimeout(() => dim.classList.remove("active"), 500);
 
-    // Update each agent node
+    // Update each of the 5 specialist agent nodes
     (res.agents_breakdown || []).forEach((ag) => {
       setAgentCardState(
         ag.name,
-        "Verified",
+        ag.status || "DONE",
         ag.reasoning,
-        `Completed in ${(ag.duration_ms / 1000).toFixed(1)}s · click to expand`
+        `Completed in ${(ag.duration_ms / 1000).toFixed(1)}s · ${ag.source_type || "LIVE"} · click to expand`
       );
     });
 
@@ -768,7 +782,7 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
     document.getElementById("hudRoute").textContent =
       `${activeRouteWaypoints.map(friendlyName).join(" → ")} (${res.route.total_distance_km} km · ${res.route.estimated_fuel_liters} L fuel)`;
     document.getElementById("hudWeather").textContent =
-      `${res.weather.flight_condition} · ${res.weather.temperature_c}°C · ${res.weather.wind_kmh} km/h wind`;
+      `${res.weather.flight_condition} · ${res.weather.temperature_c}°C · ${res.weather.wind_kmh} km/h (${res.weather.source_type || "FALLBACK"})`;
     window._stationWeather = window._stationWeather || {};
     window._stationWeather[payload.destination_station] = res.weather;
     document.getElementById("reopenBriefingBtn")?.classList.remove("hidden");
@@ -778,15 +792,32 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
     sheet.classList.add("open");
     sheet.setAttribute("aria-hidden", "false");
 
-    document.getElementById("briefingId").textContent   = res.mission_id;
+    document.getElementById("briefingId").textContent   = `${res.mission_id} · ${res.status}`;
     document.getElementById("summaryText").textContent  = res.summary;
 
     const vBadge = document.getElementById("validationBadge");
-    vBadge.textContent  = res.validation.is_grounded ? "Verified safe" : "Needs review";
-    vBadge.className    = res.validation.is_grounded ? "status-pill ok" : "status-pill warn";
+    if (res.safety_verdict === "BLOCKED" || res.status === "BLOCKED") {
+      vBadge.textContent = "Blocked for safety";
+      vBadge.className = "status-pill warn";
+    } else if (!res.validation.is_grounded) {
+      vBadge.textContent = "Needs review";
+      vBadge.className = "status-pill warn";
+    } else {
+      vBadge.textContent = "Safety passed";
+      vBadge.className = "status-pill ok";
+    }
+
+    const srcBadge = document.getElementById("weatherSourceBadge");
+    if (srcBadge && res.weather) {
+      const isLive = res.weather.source_type === "LIVE";
+      srcBadge.textContent = `Weather source: ${res.weather.source} (${res.weather.source_type || "FALLBACK"})`;
+      srcBadge.className = `source-badge ${isLive ? "" : "fallback"}`;
+    }
+
+    renderApprovalsPanel(res.mission_id, res.approvals || []);
 
     document.getElementById("briefingMeta").textContent =
-      `Planned in ${(res.duration_ms / 1000).toFixed(1)}s`;
+      `Planned in ${(res.duration_ms / 1000).toFixed(1)}s` + (res.revision_count ? ` · ${res.revision_count} revision(s)` : "");
 
     document.getElementById("citationsList").innerHTML = (res.citations || [])
       .map((c) => `<span class="citation-chip" title="Open in SOP knowledge base">${esc(c)}</span>`)
@@ -818,15 +849,92 @@ document.getElementById("missionForm").addEventListener("submit", async (e) => {
     dim.classList.remove("active");
     errBox.textContent = err.message;
     errBox.classList.remove("hidden");
-    ["ExpeditionPlanner", "InventoryAgent", "EmergencyCoordinator"].forEach((a) =>
-      setAgentCardState(a, "Standby")
-    );
+    AGENT_LIST.forEach((a) => setAgentCardState(a, "QUEUED"));
     appendCommsEntry("Guardrail / RBAC", "Dispatch", err.message, "danger");
     showToast(err.message, "error");
   } finally {
     btn.disabled    = false;
     btn.textContent = "Plan & send now";
   }
+});
+
+// ── Approvals Panel & Report Download ─────────────────────────
+function renderApprovalsPanel(missionId, approvals) {
+  const panel = document.getElementById("approvalPanel");
+  if (!panel) return;
+  if (!approvals || approvals.length === 0) {
+    panel.classList.add("hidden");
+    panel.innerHTML = "";
+    return;
+  }
+  panel.classList.remove("hidden");
+  panel.innerHTML = `<div class="lbl">Human Approval Required</div>` + approvals.map((a) => {
+    const isProposed = a.status === "PROPOSED";
+    const pillCls = a.status === "EXECUTED" ? "ok" : (a.status === "REJECTED" ? "warn" : "reasoning");
+    return `
+      <div class="approval-row">
+        <div>
+          <strong style="font-size:13px">${esc(a.impact_summary)}</strong>
+          <div class="meta">Status: <span class="status-pill ${pillCls}">${esc(a.status)}</span></div>
+        </div>
+        ${isProposed ? `
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn btn-accent btn-sm approve-action-btn" data-mission="${esc(missionId)}" data-apr="${esc(a.approval_id)}">Approve &amp; Execute</button>
+            <button type="button" class="btn btn-sm reject-action-btn" data-mission="${esc(missionId)}" data-apr="${esc(a.approval_id)}">Reject</button>
+          </div>` : ""}
+      </div>`;
+  }).join("");
+
+  panel.querySelectorAll(".approve-action-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const res = await apiFetch(`/api/missions/${btn.dataset.mission}/approve`, {
+          method: "POST",
+          body: JSON.stringify({ approval_id: btn.dataset.apr }),
+        });
+        showToast("Action approved and executed", "success");
+        const updated = (window._lastMissionResult?.approvals || []).map((x) =>
+          x.approval_id === btn.dataset.apr ? res.approval : x
+        );
+        if (window._lastMissionResult) window._lastMissionResult.approvals = updated;
+        renderApprovalsPanel(btn.dataset.mission, updated);
+        await refreshAllState();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  });
+
+  panel.querySelectorAll(".reject-action-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const res = await apiFetch(`/api/missions/${btn.dataset.mission}/reject`, {
+          method: "POST",
+          body: JSON.stringify({ approval_id: btn.dataset.apr, reason: "Rejected by operator" }),
+        });
+        showToast("Action rejected", "info");
+        const updated = (window._lastMissionResult?.approvals || []).map((x) =>
+          x.approval_id === btn.dataset.apr ? res.approval : x
+        );
+        if (window._lastMissionResult) window._lastMissionResult.approvals = updated;
+        renderApprovalsPanel(btn.dataset.mission, updated);
+        await refreshAllState();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    });
+  });
+}
+
+document.getElementById("downloadReportBtn")?.addEventListener("click", () => {
+  if (!window._lastMissionResult) return;
+  const blob = new Blob([JSON.stringify(window._lastMissionResult, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${window._lastMissionResult.mission_id || "polaris-report"}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
 });
 
 // ── Scenario Presets ──────────────────────────────────────────
@@ -1204,9 +1312,7 @@ function connectWebSocket() {
       appendCommsEntry(msg.payload.sender, msg.payload.recipient, msg.payload.content);
     } else if (msg.event === "agent_status") {
       const { agent, status } = msg.payload;
-      if (String(status).toUpperCase() === "REASONING") {
-        setAgentCardState(agent, "Reasoning");
-      }
+      setAgentCardState(agent, status);
     } else if (msg.event === "mission_started") {
       appendCommsEntry("Orchestrator", "AllAgents",
         `Dispatched ${msg.payload.mission_id} (${msg.payload.origin} → ${msg.payload.destination})`);

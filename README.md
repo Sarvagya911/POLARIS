@@ -1,51 +1,55 @@
-# POLARIS — Autonomous Polar Expedition Logistics & Asset Command
+# POLARIS — Polar Expedition Logistics & Asset Command
 
-POLARIS is an asynchronous multi-agent command and logistics platform for coordinating polar research station resupply, geospatial corridor routing, cold-chain inventory management, and Search & Rescue (SAR) emergency dispatch.
+POLARIS is an asynchronous multi-agent Antarctic expedition command and logistics platform. Operators describe a mission in plain language; five specialist agents collaborate through a stateful orchestrator with real tools, safety review, bounded revisions, and human approval gating before any stock transfer or simulated emergency dispatch is executed.
 
 ## Architecture
 
-- **4-Pass Multi-Agent Pipeline (`app/agents/`)**
-  - **`ExpeditionPlannerAgent`** — Computes lowest-risk multi-leg Antarctic corridors via `NetworkX`, queries live Open-Meteo polar weather (with deterministic telemetry fallback), retrieves Polar SOP constraints via RAG, and runs an independent LLM route assessment.
-  - **`InventoryAgent`** — Runs concurrently with `ExpeditionPlannerAgent` to audit shared SQLite station stock against thresholds, locate surplus hubs, execute authorized cargo transfers, and produce a cold-chain logistics plan.
-  - **`EmergencyCoordinatorAgent`** — Evaluates peer agent findings alongside whiteout/weather hazards, stages 72-hour survival reserves, and dispatches SAR/medevac response plans.
-  - **`CommanderSynthesizer`** — Synthesizes all three specialist reports into a grounded operational order verified against live database state and SOP citations.
-- **Orchestration & Tooling (`app/agents/kernel_adapter.py`)**
-  - Semantic Kernel-style `@kernel_function` plugin registry (`SemanticKernelRegistry`) paired with AutoGen-style `ConversableAgent` and `GroupChatLog` inter-agent messaging.
-  - Real-time WebSocket event streaming (`/ws/events`) for live mission status and agent communication traces.
-- **RAG & Grounding Guardrails (`app/rag/`, `app/core/validation.py`)**
-  - TF-IDF + n-gram retriever over Polar Operations Manuals (`SOP-001`–`SOP-005`) with source citations.
-  - Post-generation hallucination detection verifying referenced station IDs, stock quantities, and citations against the live SQLite state.
-- **Security, RBAC & Observability (`app/core/security.py`, `app/core/telemetry.py`)**
-  - Signed HMAC-SHA256 bearer tokens with 4-role RBAC (`commander`, `logistics_officer`, `field_researcher`, `auditor`).
-  - Prompt-injection, secret-exfiltration, and SQL/shell injection screening (`inspect_prompt_safety`).
-  - Structured JSON telemetry (`/api/telemetry`) and immutable SQLite audit trail (`/api/audit`).
-- **Command UI (`app/static/`)**
-  - Interactive South Polar azimuthal SVG operations map (`65°S–90°S`), one-click scenario presets, live 3-agent reasoning cards, stock threshold bars, and audit/telemetry console.
+- **Five Specialist Agents (`app/agents/specialized_agents.py`, `app/agents/base.py`)**
+  1. **`ExpeditionPlannerAgent`** — Computes safest/shortest Antarctic corridors via `NetworkX`, evaluates alternative routes, estimates distance + 25% fuel reserve, and checks helipad readiness.
+  2. **`WeatherRiskAgent`** — Queries live Open-Meteo polar weather (with explicit `LIVE` vs `FALLBACK` source labeling and observation timestamps), forecast windows, and route-leg risk scores.
+  3. **`InventoryAgent`** — Audits station stock, detects low-stock items, locates surplus hubs, and builds read-only transfer proposals (`PROPOSED`) before human approval.
+  4. **`EmergencyCoordinatorAgent`** — Classifies emergencies, finds the nearest response hub, checks hub readiness, and prepares simulated medevac/rescue plans (explicitly reporting not applicable for routine missions).
+  5. **`SafetyComplianceAgent`** — Independently validates route risk, fuel margins, resource constraints, and Polar SOPs, returning `PASS`, `NEEDS_REVISION`, or `BLOCKED`.
+- **Orchestrator & Mission State Machine (`app/agents/orchestrator.py`, `app/domain/models.py`)**
+  - Explicit lifecycle: `DRAFT → VALIDATING → ASSESSING → SAFETY_REVIEW → NEEDS_REVISION (bounded) → AWAITING_APPROVAL → EXECUTING → COMPLETED` (plus `BLOCKED`, `FAILED`, `PARTIAL`, `CANCELLED`).
+  - Parallel execution of independent route & inventory checks, dependency handoffs to weather/emergency/safety, bounded revision rounds, and persistent SQLite mission/event/approval state (`app/db/state_store.py`).
+  - Uses custom lightweight registry/log adapters in `app/agents/kernel_adapter.py` (no external `semantic-kernel` or `pyautogen` runtime dependency required).
+- **Tool Ecosystem (`app/tools/`) — 20+ Typed Tools**
+  - **Geospatial & Weather (`mapping_api.py`):** `get_station_details`, `validate_route_connectivity`, `compute_optimal_route`, `find_alternative_routes`, `estimate_distance_and_fuel`, `fetch_polar_weather`, `get_forecast`, `score_route_weather_risk`.
+  - **Inventory (`inventory_tools.py`):** `inspect_station_inventory`, `list_low_stock`, `find_surplus_source`, `calculate_resupply`, `propose_transfer`, `execute_stock_transfer` (transactional + idempotent `action_id`).
+  - **Emergency (`emergency_tools.py`):** `classify_incident`, `find_nearest_response_hub`, `check_response_resources`, `triage_and_log_emergency` (simulated).
+  - **Safety & RAG (`safety_tools.py`):** `search_sops`, `validate_route_risk`, `validate_fuel_margin`, `validate_resource_constraints`, `check_user_permission`, `validate_plan`.
+- **Security, RBAC & Grounding (`app/core/`)**
+  - Server-side HMAC-SHA256 bearer auth with 4 RBAC roles (`commander`, `logistics`, `researcher`, `auditor`), prompt-injection guardrails, and structured + prose grounding validation.
 
 ## Quick Start
 
-1. **Configure Environment (works offline out-of-the-box if no API key is set):**
+1. **Configure Environment (works offline if `LLM_API_KEY` is empty):**
    ```powershell
    copy .env.example .env
    ```
-   Supported OpenAI-compatible providers via `.env`:
-   - **Groq (Recommended):** `LLM_PROVIDER=groq`, `LLM_BASE_URL=https://api.groq.com/openai/v1`, `LLM_MODEL=llama-3.3-70b-versatile`
-   - **xAI Grok:** `LLM_PROVIDER=xai`, `LLM_BASE_URL=https://api.x.ai/v1`, `LLM_MODEL=grok-2-latest`
-   - **OpenAI / Ollama / Offline:** set `LLM_PROVIDER` accordingly.
+   Supported OpenAI-compatible providers: `groq`, `xai`, `openai`, `ollama`, `offline`.
 
 2. **Install Dependencies & Start Server:**
    ```powershell
    pip install -r requirements.txt
    python -m uvicorn app.main:app --reload --port 8000
    ```
-   Open [http://127.0.0.1:8000](http://127.0.0.1:8000) for the **POLARIS Command Console** (or `/docs` for OpenAPI/Swagger).
+   Open [http://127.0.0.1:8000](http://127.0.0.1:8000) (or `/docs` for OpenAPI).
 
-3. **Run Automated Tests:**
+3. **Run All Automated Tests:**
    ```powershell
    python -m unittest discover -s tests -v
    ```
 
-4. **Docker Deployment:**
-   ```powershell
-   docker compose up --build
-   ```
+## Demo Walkthrough
+
+1. Click **Start Demo (Sign In)** in the top bar.
+2. **Scenario A — Routine Medical Resupply:** Select **Bharati Station → Maitri Station**, `Medical Trauma Kits` (`2`), and click **Plan & send now**. Five specialists run, Safety passes, and an **Approve & Execute** panel appears before stock is mutated.
+3. **Scenario B — Severe Weather Revision/Block:** Click **Storm Rescue** (`Depot 7`) and run. Safety flags severe whiteout, triggers a revision check, and blocks unsafe execution.
+4. **Scenario C — Emergency Rescue:** Enable **Urgent rescue / storm alert** to `Maitri Station` and run; `EmergencyCoordinator` proposes a simulated medevac plan gated by human approval.
+
+## Docker Deployment
+```powershell
+docker compose up --build
+```

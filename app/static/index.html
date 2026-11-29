@@ -304,25 +304,41 @@
         </div>
       </div>
 
-      <!-- Agent Pipeline Strip -->
+      <!-- Agent Pipeline Strip (5 Specialist Agents) -->
       <div class="pipeline-strip">
-        <!-- ExpeditionPlanner -->
+        <!-- 1. ExpeditionPlanner -->
         <div class="pipeline-node">
           <div class="pipeline-node-head">
             <div class="node-ring" id="ring-ExpeditionPlanner">
               <div class="node-icon planner">🗺</div>
             </div>
             <div>
-              <div class="node-name" id="card-ExpeditionPlanner">Route &amp; Weather</div>
-              <div class="node-role">Finds safest path &amp; live forecast</div>
+              <div class="node-name" id="card-ExpeditionPlanner">Route Planner</div>
+              <div class="node-role">Path &amp; fuel options</div>
             </div>
-            <span class="status-pill" id="status-ExpeditionPlanner" style="margin-left:auto">Ready</span>
+            <span class="status-pill" id="status-ExpeditionPlanner" style="margin-left:auto">Waiting to start</span>
           </div>
-          <div class="node-body" id="body-ExpeditionPlanner">Finds the shortest path between bases, checks live Antarctic weather, and estimates fuel needed.</div>
+          <div class="node-body" id="body-ExpeditionPlanner">Compares safe paths between bases, distances, and fuel margins.</div>
           <div class="node-meta mono" id="meta-ExpeditionPlanner">Click to expand details</div>
         </div>
 
-        <!-- InventoryAgent -->
+        <!-- 2. WeatherRiskAgent -->
+        <div class="pipeline-node">
+          <div class="pipeline-node-head">
+            <div class="node-ring" id="ring-WeatherRiskAgent">
+              <div class="node-icon weather">❄</div>
+            </div>
+            <div>
+              <div class="node-name" id="card-WeatherRiskAgent">Weather &amp; Risk</div>
+              <div class="node-role">Forecast &amp; wind exposure</div>
+            </div>
+            <span class="status-pill" id="status-WeatherRiskAgent" style="margin-left:auto">Waiting to start</span>
+          </div>
+          <div class="node-body" id="body-WeatherRiskAgent">Checks live or fallback weather windows along each route leg.</div>
+          <div class="node-meta mono" id="meta-WeatherRiskAgent">Click to expand details</div>
+        </div>
+
+        <!-- 3. InventoryAgent -->
         <div class="pipeline-node">
           <div class="pipeline-node-head">
             <div class="node-ring" id="ring-InventoryAgent">
@@ -330,43 +346,44 @@
             </div>
             <div>
               <div class="node-name" id="card-InventoryAgent">Supplies &amp; Stock</div>
-              <div class="node-role">Checks base reserves &amp; transfers</div>
+              <div class="node-role">Reserves &amp; proposals</div>
             </div>
-            <span class="status-pill" id="status-InventoryAgent" style="margin-left:auto">Ready</span>
+            <span class="status-pill" id="status-InventoryAgent" style="margin-left:auto">Waiting to start</span>
           </div>
-          <div class="node-body" id="body-InventoryAgent">Checks if the destination has enough supplies and moves stock from nearby bases if needed.</div>
+          <div class="node-body" id="body-InventoryAgent">Checks base stock, finds surplus hubs, and proposes transfers.</div>
           <div class="node-meta mono" id="meta-InventoryAgent">Click to expand details</div>
         </div>
 
-        <!-- EmergencyCoordinator -->
+        <!-- 4. EmergencyCoordinator -->
         <div class="pipeline-node">
           <div class="pipeline-node-head">
             <div class="node-ring" id="ring-EmergencyCoordinator">
               <div class="node-icon emergency">🚨</div>
             </div>
             <div>
-              <div class="node-name" id="card-EmergencyCoordinator">Safety &amp; Rescue</div>
-              <div class="node-role">Checks storm risk &amp; alerts</div>
+              <div class="node-name" id="card-EmergencyCoordinator">Rescue &amp; Alerts</div>
+              <div class="node-role">Triage &amp; response hub</div>
             </div>
-            <span class="status-pill" id="status-EmergencyCoordinator" style="margin-left:auto">Ready</span>
+            <span class="status-pill" id="status-EmergencyCoordinator" style="margin-left:auto">Waiting to start</span>
           </div>
-          <div class="node-body" id="body-EmergencyCoordinator">Reviews weather hazards, checks safety rules, and prepares emergency rescue support if needed.</div>
+          <div class="node-body" id="body-EmergencyCoordinator">Triages active emergencies or marks not applicable for routine trips.</div>
           <div class="node-meta mono" id="meta-EmergencyCoordinator">Click to expand details</div>
         </div>
 
-        <!-- Commander (synthesis) node -->
+        <!-- 5. SafetyComplianceAgent -->
         <div class="pipeline-node">
           <div class="pipeline-node-head">
-            <div class="node-ring" id="ring-Commander">
-              <div class="node-icon commander">⭐</div>
+            <div class="node-ring" id="ring-SafetyComplianceAgent">
+              <div class="node-icon safety">🛡</div>
             </div>
             <div>
-              <div class="node-name">Final Summary</div>
-              <div class="node-role">Combines &amp; verifies the plan</div>
+              <div class="node-name" id="card-SafetyComplianceAgent">Safety Review</div>
+              <div class="node-role">Policy &amp; risk check</div>
             </div>
+            <span class="status-pill" id="status-SafetyComplianceAgent" style="margin-left:auto">Waiting to start</span>
           </div>
-          <div class="node-body">Combines all 3 checks into one clear action plan and verifies every station name and rule.</div>
-          <div class="node-meta mono">Verified against live data</div>
+          <div class="node-body" id="body-SafetyComplianceAgent">Challenges route risk, fuel margin, and permissions; can request revision or block.</div>
+          <div class="node-meta mono" id="meta-SafetyComplianceAgent">Click to expand details</div>
         </div>
       </div>
     </section>
@@ -409,7 +426,12 @@
         </div>
 
         <p id="summaryText" class="briefing-text"></p>
-        <div id="citationsList" class="citations-row"></div>
+        <div id="weatherSourceBadge" class="source-badge hidden" style="margin-bottom:10px;display:inline-block"></div>
+        <div id="approvalPanel" class="approval-panel hidden"></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div id="citationsList" class="citations-row"></div>
+          <button type="button" id="downloadReportBtn" class="btn btn-sm">Download report</button>
+        </div>
       </div>
     </div>
 

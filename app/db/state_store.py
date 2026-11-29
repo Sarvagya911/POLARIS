@@ -105,6 +105,69 @@ class ExpeditionStateStore:
                     outcome TEXT NOT NULL,
                     details TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS idempotency_keys (
+                    action_id TEXT PRIMARY KEY,
+                    result_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS missions (
+                    mission_id TEXT PRIMARY KEY,
+                    objective TEXT NOT NULL,
+                    origin_station TEXT NOT NULL,
+                    destination_station TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    priority TEXT NOT NULL,
+                    required_sku TEXT,
+                    required_qty INTEGER NOT NULL DEFAULT 0,
+                    execute_transfer INTEGER NOT NULL DEFAULT 0,
+                    is_emergency INTEGER NOT NULL DEFAULT 0,
+                    incident_type TEXT NOT NULL DEFAULT 'LOGISTICS_RESUPPLY',
+                    revision_count INTEGER NOT NULL DEFAULT 0,
+                    created_by TEXT NOT NULL,
+                    report_json TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS mission_events (
+                    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_id TEXT NOT NULL,
+                    mission_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    timestamp TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS agent_findings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    mission_id TEXT NOT NULL,
+                    task_id TEXT NOT NULL,
+                    agent_run_id TEXT NOT NULL,
+                    agent_name TEXT NOT NULL,
+                    finding_json TEXT NOT NULL,
+                    timestamp TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS tool_executions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    tool_call_id TEXT NOT NULL,
+                    mission_id TEXT NOT NULL,
+                    agent_name TEXT NOT NULL,
+                    tool_name TEXT NOT NULL,
+                    execution_json TEXT NOT NULL,
+                    timestamp TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS approvals (
+                    approval_id TEXT PRIMARY KEY,
+                    mission_id TEXT NOT NULL,
+                    action_type TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    approval_json TEXT NOT NULL,
+                    timestamp TEXT NOT NULL
+                );
                 """
             )
 
@@ -205,11 +268,30 @@ class ExpeditionStateStore:
             updated = conn.execute("SELECT * FROM inventory WHERE id = ?", (row["id"],)).fetchone()
             return dict(updated)
 
-    def transfer_inventory(self, from_station: str, to_station: str, sku: str, quantity: int) -> dict[str, Any]:
+    def transfer_inventory(
+        self,
+        from_station: str,
+        to_station: str,
+        sku: str,
+        quantity: int,
+        action_id: str | None = None,
+    ) -> dict[str, Any]:
         if quantity <= 0:
             raise ValueError("Transfer quantity must be positive.")
+        if from_station == to_station:
+            raise ValueError("Origin and destination stations must differ for transfer.")
         now = datetime.now(timezone.utc).isoformat()
         with self._connect() as conn:
+            if action_id:
+                existing = conn.execute(
+                    "SELECT result_json FROM idempotency_keys WHERE action_id = ?",
+                    (action_id,),
+                ).fetchone()
+                if existing:
+                    cached = json.loads(existing["result_json"])
+                    cached["idempotent_replay"] = True
+                    return cached
+
             src = conn.execute(
                 "SELECT * FROM inventory WHERE station_id = ? AND sku = ?",
                 (from_station, sku),
@@ -218,6 +300,7 @@ class ExpeditionStateStore:
                 avail = int(src["quantity"]) if src else 0
                 raise ValueError(f"Insufficient {sku} at {from_station}: available={avail}, requested={quantity}")
 
+            src_before = int(src["quantity"])
             conn.execute(
                 "UPDATE inventory SET quantity = quantity - ?, updated_at = ? WHERE id = ?",
                 (quantity, now, src["id"]),
@@ -226,6 +309,7 @@ class ExpeditionStateStore:
                 "SELECT * FROM inventory WHERE station_id = ? AND sku = ?",
                 (to_station, sku),
             ).fetchone()
+            dst_before = int(dst["quantity"]) if dst else 0
             if dst:
                 conn.execute(
                     "UPDATE inventory SET quantity = quantity + ?, updated_at = ? WHERE id = ?",
@@ -236,13 +320,24 @@ class ExpeditionStateStore:
                     "INSERT INTO inventory (station_id, sku, item_name, category, quantity, unit, min_threshold, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (to_station, sku, src["item_name"], src["category"], quantity, src["unit"], src["min_threshold"], now),
                 )
-            return {
+            result = {
                 "sku": sku,
                 "quantity": quantity,
                 "from_station": from_station,
                 "to_station": to_station,
+                "from_before": src_before,
+                "from_after": src_before - quantity,
+                "to_before": dst_before,
+                "to_after": dst_before + quantity,
                 "timestamp": now,
+                "idempotent_replay": False,
             }
+            if action_id:
+                conn.execute(
+                    "INSERT INTO idempotency_keys (action_id, result_json, created_at) VALUES (?, ?, ?)",
+                    (action_id, json.dumps(result), now),
+                )
+            return result
 
     def get_personnel(self) -> list[dict[str, Any]]:
         with self._connect() as conn:
@@ -320,6 +415,202 @@ class ExpeditionStateStore:
         with self._connect() as conn:
             rows = conn.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
             return [dict(r) for r in rows]
+
+    # ── Mission lifecycle persistence ─────────────────────────────
+
+    def save_mission(self, mission_data: dict[str, Any], report_data: dict[str, Any] | None = None) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT mission_id FROM missions WHERE mission_id = ?",
+                (mission_data["mission_id"],),
+            ).fetchone()
+            if existing:
+                conn.execute(
+                    """
+                    UPDATE missions
+                    SET status = ?, revision_count = ?, report_json = COALESCE(?, report_json), updated_at = ?
+                    WHERE mission_id = ?
+                    """,
+                    (
+                        mission_data["status"],
+                        int(mission_data.get("revision_count", 0)),
+                        json.dumps(report_data) if report_data is not None else None,
+                        now,
+                        mission_data["mission_id"],
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO missions (
+                        mission_id, objective, origin_station, destination_station,
+                        status, priority, required_sku, required_qty,
+                        execute_transfer, is_emergency, incident_type, revision_count,
+                        created_by, report_json, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        mission_data["mission_id"],
+                        mission_data["objective"],
+                        mission_data["origin_station"],
+                        mission_data["destination_station"],
+                        mission_data["status"],
+                        mission_data.get("priority", "ROUTINE"),
+                        mission_data.get("required_sku"),
+                        int(mission_data.get("required_qty", 0)),
+                        1 if mission_data.get("execute_transfer") else 0,
+                        1 if mission_data.get("is_emergency") else 0,
+                        mission_data.get("incident_type", "LOGISTICS_RESUPPLY"),
+                        int(mission_data.get("revision_count", 0)),
+                        mission_data["created_by"],
+                        json.dumps(report_data) if report_data is not None else None,
+                        mission_data.get("created_at", now),
+                        now,
+                    ),
+                )
+
+    def get_mission(self, mission_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM missions WHERE mission_id = ?", (mission_id,)).fetchone()
+            if not row:
+                return None
+            item = dict(row)
+            item["execute_transfer"] = bool(item["execute_transfer"])
+            item["is_emergency"] = bool(item["is_emergency"])
+            item["report"] = json.loads(item["report_json"]) if item.get("report_json") else None
+            item.pop("report_json", None)
+            return item
+
+    def list_missions(self, limit: int = 50, status_filter: str | None = None) -> list[dict[str, Any]]:
+        query = "SELECT * FROM missions WHERE 1=1"
+        params: list[Any] = []
+        if status_filter:
+            query += " AND status = ?"
+            params.append(status_filter)
+        query += " ORDER BY created_at DESC LIMIT ?"
+        params.append(limit)
+        with self._connect() as conn:
+            rows = conn.execute(query, params).fetchall()
+            out: list[dict[str, Any]] = []
+            for r in rows:
+                item = dict(r)
+                item["execute_transfer"] = bool(item["execute_transfer"])
+                item["is_emergency"] = bool(item["is_emergency"])
+                item["report"] = json.loads(item["report_json"]) if item.get("report_json") else None
+                item.pop("report_json", None)
+                out.append(item)
+            return out
+
+    def append_mission_event(self, event_id: str, mission_id: str, event_type: str, payload: dict[str, Any], timestamp: str) -> int:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO mission_events (event_id, mission_id, event_type, payload_json, timestamp) VALUES (?, ?, ?, ?, ?)",
+                (event_id, mission_id, event_type, json.dumps(payload), timestamp),
+            )
+            return int(cur.lastrowid or 0)
+
+    def get_mission_events(self, mission_id: str, since_event_id: str | None = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            min_seq = 0
+            if since_event_id:
+                row = conn.execute(
+                    "SELECT seq FROM mission_events WHERE mission_id = ? AND event_id = ?",
+                    (mission_id, since_event_id),
+                ).fetchone()
+                if row:
+                    min_seq = int(row["seq"])
+            rows = conn.execute(
+                "SELECT seq, event_id, mission_id, event_type, payload_json, timestamp FROM mission_events WHERE mission_id = ? AND seq > ? ORDER BY seq ASC",
+                (mission_id, min_seq),
+            ).fetchall()
+            return [
+                {
+                    "seq": r["seq"],
+                    "event_id": r["event_id"],
+                    "mission_id": r["mission_id"],
+                    "event_type": r["event_type"],
+                    "payload": json.loads(r["payload_json"]),
+                    "timestamp": r["timestamp"],
+                }
+                for r in rows
+            ]
+
+    def save_agent_finding(self, finding: dict[str, Any]) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO agent_findings (mission_id, task_id, agent_run_id, agent_name, finding_json, timestamp) VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    finding["mission_id"],
+                    finding["task_id"],
+                    finding["agent_run_id"],
+                    finding["agent_name"],
+                    json.dumps(finding),
+                    finding["timestamp"],
+                ),
+            )
+
+    def get_mission_findings(self, mission_id: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT finding_json FROM agent_findings WHERE mission_id = ? ORDER BY id ASC",
+                (mission_id,),
+            ).fetchall()
+            return [json.loads(r["finding_json"]) for r in rows]
+
+    def save_tool_execution(self, execution: dict[str, Any]) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO tool_executions (tool_call_id, mission_id, agent_name, tool_name, execution_json, timestamp) VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    execution["tool_call_id"],
+                    execution["mission_id"],
+                    execution["agent_name"],
+                    execution["tool_name"],
+                    json.dumps(execution),
+                    execution["started_at"],
+                ),
+            )
+
+    def get_mission_tool_executions(self, mission_id: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT execution_json FROM tool_executions WHERE mission_id = ? ORDER BY id ASC",
+                (mission_id,),
+            ).fetchall()
+            return [json.loads(r["execution_json"]) for r in rows]
+
+    def save_approval(self, approval: dict[str, Any]) -> None:
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT approval_id FROM approvals WHERE approval_id = ?",
+                (approval["approval_id"],),
+            ).fetchone()
+            if existing:
+                conn.execute(
+                    "UPDATE approvals SET status = ?, approval_json = ?, timestamp = ? WHERE approval_id = ?",
+                    (approval["status"], json.dumps(approval), approval["timestamp"], approval["approval_id"]),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO approvals (approval_id, mission_id, action_type, status, approval_json, timestamp) VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        approval["approval_id"],
+                        approval["mission_id"],
+                        approval["action_type"],
+                        approval["status"],
+                        json.dumps(approval),
+                        approval["timestamp"],
+                    ),
+                )
+
+    def get_mission_approvals(self, mission_id: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT approval_json FROM approvals WHERE mission_id = ? ORDER BY timestamp ASC",
+                (mission_id,),
+            ).fetchall()
+            return [json.loads(r["approval_json"]) for r in rows]
 
 
 state_store = ExpeditionStateStore()
