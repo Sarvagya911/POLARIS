@@ -622,6 +622,12 @@ function renderPolarMap() {
     html += `<text x="${gp.x.toFixed(1)}" y="${gp.y.toFixed(1)}" text-anchor="middle" fill="rgba(180,218,248,0.42)" font-size="7" font-family="JetBrains Mono, monospace" letter-spacing="1.2">${g.text}</text>`;
   });
 
+  const showStations  = document.getElementById("layerStations")?.checked ?? true;
+  const showRoutes    = document.getElementById("layerRoutes")?.checked ?? true;
+  const showWeather   = document.getElementById("layerWeather")?.checked ?? true;
+  const showIncidents = document.getElementById("layerIncidents")?.checked ?? true;
+  const showShortages = document.getElementById("layerShortages")?.checked ?? true;
+
   // Spatial Weather & Storm Intensity Overlays
   if (showWeather && window._stationWeather) {
     networkData.stations.forEach((s) => {
@@ -650,12 +656,6 @@ function renderPolarMap() {
   html += `<line x1="340" y1="22" x2="340" y2="408" stroke="#4a7aaa" stroke-opacity="0.10" stroke-width="0.8"/>`;
   html += `<line x1="42"  y1="215" x2="638" y2="215" stroke="#4a7aaa" stroke-opacity="0.10" stroke-width="0.8"/>`;
   html += `<text x="340" y="219" text-anchor="middle" fill="#6898c0" fill-opacity="0.55" font-size="8" font-family="JetBrains Mono, monospace">90°S</text>`;
-
-  const showStations  = document.getElementById("layerStations")?.checked ?? true;
-  const showRoutes    = document.getElementById("layerRoutes")?.checked ?? true;
-  const showWeather   = document.getElementById("layerWeather")?.checked ?? true;
-  const showIncidents = document.getElementById("layerIncidents")?.checked ?? true;
-  const showShortages = document.getElementById("layerShortages")?.checked ?? true;
 
   // ── Corridors ──
   if (showRoutes) {
