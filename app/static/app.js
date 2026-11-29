@@ -823,18 +823,18 @@ const AGENT_LIST = [
 ];
 
 const STATUS_LABELS = {
-  QUEUED: "Waiting to start",
+  QUEUED: "Ready",
   RUNNING: "Working",
   REASONING: "Working",
-  TOOL_RUNNING: "Checking data",
-  WAITING_FOR_AGENT: "Waiting for another specialist",
-  NEEDS_INPUT: "Needs your input",
-  DONE: "Assessment complete",
-  VERIFIED: "Assessment complete",
-  NEEDS_REVISION: "Revising recommendation",
-  BLOCKED: "Blocked for safety / permission",
-  FAILED: "Could not complete",
-  STANDBY: "Waiting to start",
+  TOOL_RUNNING: "Checking",
+  WAITING_FOR_AGENT: "Waiting",
+  NEEDS_INPUT: "Needs input",
+  DONE: "Done ✓",
+  VERIFIED: "Done ✓",
+  NEEDS_REVISION: "Revising",
+  BLOCKED: "Blocked",
+  FAILED: "Failed",
+  STANDBY: "Ready",
 };
 
 function setAgentCardState(agentName, status, text, meta) {
