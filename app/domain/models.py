@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import Enum
+import hashlib
+import json
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -204,13 +206,20 @@ class ToolExecution(BaseModel):
     source: DataSourceType = DataSourceType.LIVE
 
 
+def compute_payload_hash(payload: dict[str, Any]) -> str:
+    """Compute a deterministic SHA-256 hash of an approval's action payload."""
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 class ApprovalRecord(BaseModel):
-    """Human approval record tied to an exact action payload."""
+    """Human approval record tied to an exact immutable action payload."""
 
     approval_id: str
     mission_id: str
     action_type: str  # STOCK_TRANSFER | EMERGENCY_DISPATCH
     action_payload: dict[str, Any]
+    payload_hash: str = ""
     impact_summary: str
     required_permission: str
     requested_by: str

@@ -18,6 +18,7 @@ from app.domain.models import (
     SafetyVerdict,
     ToolExecution,
     can_transition,
+    compute_payload_hash,
 )
 
 __all__ = [
@@ -38,4 +39,5 @@ __all__ = [
     "SafetyVerdict",
     "ToolExecution",
     "can_transition",
+    "compute_payload_hash",
 ]

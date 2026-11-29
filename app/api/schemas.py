@@ -31,6 +31,8 @@ class MissionRequest(BaseModel):
 
 
 class TransferRequest(BaseModel):
+    mission_id: str | None = Field(default=None)
+    approval_id: str | None = Field(default=None)
     from_station: str
     to_station: str
     sku: str

@@ -402,15 +402,32 @@ class ExpeditionStateStore:
         description: str,
         response_plan: str,
         status: str = "ACTIVE",
+        action_id: str | None = None,
     ) -> dict[str, Any]:
         now = datetime.now(timezone.utc).isoformat()
         with self._connect() as conn:
+            if action_id:
+                existing = conn.execute(
+                    "SELECT result_json FROM idempotency_keys WHERE action_id = ?",
+                    (f"INC:{action_id}",),
+                ).fetchone()
+                if existing:
+                    cached = json.loads(existing["result_json"])
+                    cached["idempotent_replay"] = True
+                    return cached
+
             conn.execute(
                 "INSERT INTO incidents (id, station_id, severity, incident_type, description, status, response_plan, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (incident_id, station_id, severity, incident_type, description, status, response_plan, now),
             )
             row = conn.execute("SELECT * FROM incidents WHERE id = ?", (incident_id,)).fetchone()
-            return dict(row)
+            record = dict(row)
+            if action_id:
+                conn.execute(
+                    "INSERT INTO idempotency_keys (action_id, result_json, created_at) VALUES (?, ?, ?)",
+                    (f"INC:{action_id}", json.dumps(record), now),
+                )
+            return record
 
     def get_incidents(self) -> list[dict[str, Any]]:
         with self._connect() as conn:

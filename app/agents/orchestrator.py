@@ -31,6 +31,7 @@ from app.domain.models import (
     SafetyVerdict,
     ToolExecution,
     can_transition,
+    compute_payload_hash,
 )
 from app.tools.emergency_tools import triage_and_log_emergency
 from app.tools.inventory_tools import execute_stock_transfer
@@ -175,7 +176,6 @@ class PolarisOrchestrator:
         self,
         mission_id: str,
         user: AuthenticatedUser,
-        auto_approve_legacy: bool = False,
     ) -> dict[str, Any]:
         """Run the 5-agent collaborative workflow with bounded safety revision & approval gating."""
         raw = state_store.get_mission(mission_id)
@@ -332,6 +332,7 @@ class PolarisOrchestrator:
                     mission_id=mission_id,
                     action_type="STOCK_TRANSFER",
                     action_payload=transfer_prop,
+                    payload_hash=compute_payload_hash(transfer_prop),
                     impact_summary=f"Move {transfer_prop['quantity']} {transfer_prop['sku']} from {transfer_prop['from_station']} to {transfer_prop['to_station']}.",
                     required_permission=Permission.INVENTORY_WRITE.value,
                     requested_by=user.username,
@@ -340,30 +341,24 @@ class PolarisOrchestrator:
                 state_store.save_approval(apr.model_dump())
 
             if verdict != SafetyVerdict.BLOCKED and mission.is_emergency:
+                emg_payload = {
+                    "station_id": mission.destination_station,
+                    "incident_type": mission.incident_type,
+                    "severity": emergency_f.structured_data.get("classification", {}).get("severity", "HIGH"),
+                    "description": mission.objective,
+                }
                 apr_emg = ApprovalRecord(
                     approval_id=f"APR-{uuid.uuid4().hex[:6].upper()}",
                     mission_id=mission_id,
                     action_type="EMERGENCY_DISPATCH",
-                    action_payload={
-                        "station_id": mission.destination_station,
-                        "incident_type": mission.incident_type,
-                        "severity": emergency_f.structured_data.get("classification", {}).get("severity", "HIGH"),
-                        "description": mission.objective,
-                    },
+                    action_payload=emg_payload,
+                    payload_hash=compute_payload_hash(emg_payload),
                     impact_summary=f"Log simulated {mission.incident_type} emergency dispatch for {mission.destination_station}.",
                     required_permission=Permission.EMERGENCY_DISPATCH.value,
                     requested_by=user.username,
                 )
                 approvals.append(apr_emg)
                 state_store.save_approval(apr_emg.model_dump())
-
-            # Legacy auto-execution path ONLY if explicitly requested via legacy /api/mission
-            if auto_approve_legacy and verdict != SafetyVerdict.BLOCKED:
-                for apr in approvals:
-                    if (apr.action_type == "STOCK_TRANSFER" and mission.execute_transfer) or (
-                        apr.action_type == "EMERGENCY_DISPATCH" and mission.is_emergency
-                    ):
-                        await self._execute_approval_internal(apr, user)
 
             # Synthesis (Commander)
             all_citations = sorted(set(planner_f.citations + emergency_f.citations + safety_f.citations))
@@ -533,6 +528,7 @@ class PolarisOrchestrator:
                 severity=p["severity"],
                 description=p["description"],
                 simulated=True,
+                action_id=apr.approval_id,
             )
             apr.result = res
         apr.status = ApprovalStatus.EXECUTED
@@ -550,23 +546,26 @@ class PolarisOrchestrator:
         return apr
 
     async def approve_mission_action(self, mission_id: str, approval_id: str | None, user: AuthenticatedUser) -> dict[str, Any]:
-        """Approve and execute a proposed action for a mission in AWAITING_APPROVAL."""
+        """Approve and execute a PROPOSED action for a mission in AWAITING_APPROVAL."""
         raw = state_store.get_mission(mission_id)
         if not raw:
             raise ValueError(f"Mission {mission_id} not found")
         mission = Mission(**{k: v for k, v in raw.items() if k != "report"})
         if mission.status == MissionStatus.BLOCKED:
             raise PermissionError("Cannot approve actions on a BLOCKED mission.")
+        if mission.status != MissionStatus.AWAITING_APPROVAL:
+            raise ValueError(f"Mission {mission_id} is in {mission.status.value} state, not AWAITING_APPROVAL.")
 
         approvals = [ApprovalRecord(**a) for a in state_store.get_mission_approvals(mission_id)]
         target = next((a for a in approvals if approval_id is None or a.approval_id == approval_id), None)
         if not target:
             raise ValueError("Approval record not found.")
-        if target.status == ApprovalStatus.EXECUTED:
-            return {"mission_id": mission_id, "status": mission.status.value, "approval": target.model_dump(), "idempotent_replay": True}
+        if target.status != ApprovalStatus.PROPOSED:
+            raise ValueError(f"Approval {target.approval_id} is {target.status.value}; only PROPOSED approvals can be executed.")
+        if target.payload_hash and target.payload_hash != compute_payload_hash(target.action_payload):
+            raise PermissionError(f"Approval {target.approval_id} payload integrity check failed; new approval required.")
 
-        if mission.status == MissionStatus.AWAITING_APPROVAL:
-            self._transition(mission, MissionStatus.EXECUTING)
+        self._transition(mission, MissionStatus.EXECUTING)
         await self._execute_approval_internal(target, user)
 
         # Refresh approvals & mark completed if none remain PROPOSED
@@ -592,6 +591,8 @@ class PolarisOrchestrator:
         target = next((a for a in approvals if approval_id is None or a.approval_id == approval_id), None)
         if not target:
             raise ValueError("Approval record not found.")
+        if target.status != ApprovalStatus.PROPOSED:
+            raise ValueError(f"Approval {target.approval_id} is already {target.status.value}.")
         target.status = ApprovalStatus.REJECTED
         target.approved_by = user.username
         target.reason = reason or "Rejected by operator"
@@ -638,7 +639,7 @@ class PolarisOrchestrator:
             is_emergency=is_emergency,
             incident_type=incident_type,
         )
-        return await self.run_mission_workflow(mission.mission_id, user=user, auto_approve_legacy=True)
+        return await self.run_mission_workflow(mission.mission_id, user=user)
 
 
 orchestrator = PolarisOrchestrator()

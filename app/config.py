@@ -22,8 +22,18 @@ class Settings(BaseModel):
     llm_model: str = Field(default_factory=lambda: os.getenv("LLM_MODEL", "llama-3.3-70b-versatile"))
     llm_base_url: str = Field(default_factory=lambda: os.getenv("LLM_BASE_URL", "https://api.groq.com/openai/v1"))
     secret_key: str = Field(default_factory=lambda: os.getenv("POLARIS_SECRET_KEY", "polaris-dev-secret-2026"))
+    polaris_env: str = Field(default_factory=lambda: os.getenv("POLARIS_ENV", "development").lower())
     db_path: str = Field(default_factory=lambda: os.getenv("POLARIS_DB_PATH", str(BASE_DIR / "polaris_state.db")))
     log_level: str = Field(default_factory=lambda: os.getenv("LOG_LEVEL", "INFO"))
+
+    def validate_production_secrets(self) -> None:
+        """Fail startup if running in production with a default or weak secret key."""
+        if self.polaris_env == "production":
+            weak = {"polaris-dev-secret-2026", "change-this-in-production-polar-secret-2026", ""}
+            if self.secret_key in weak or len(self.secret_key) < 24:
+                raise RuntimeError(
+                    "POLARIS_SECRET_KEY must be a strong (>=24 char) environment secret in production."
+                )
 
     @property
     def is_live_llm_enabled(self) -> bool:

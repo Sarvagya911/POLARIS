@@ -71,6 +71,7 @@ def triage_and_log_emergency(
     severity: str,
     description: str,
     simulated: bool = True,
+    action_id: str | None = None,
 ) -> dict[str, Any]:
     """Create a simulated incident record and compute nearest medevac/resupply route."""
     with Timer() as timer:
@@ -89,6 +90,7 @@ def triage_and_log_emergency(
             incident_type=incident_type,
             description=description,
             response_plan=plan,
+            action_id=action_id,
         )
     telemetry.record_tool("triage_and_log_emergency", timer.elapsed_ms)
     return {"incident": record, "medevac_route": route, "simulated": simulated}

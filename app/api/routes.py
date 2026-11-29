@@ -34,6 +34,7 @@ from app.core.security import (
     get_current_user,
     hash_password,
     require_permissions,
+    verify_access_token,
 )
 from app.core.telemetry import telemetry
 from app.db.state_store import state_store
@@ -167,17 +168,15 @@ async def transfer_inventory(
     payload: TransferRequest,
     user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_WRITE)),
 ) -> dict[str, Any]:
-    try:
-        result = execute_stock_transfer(payload.from_station, payload.to_station, payload.sku, payload.quantity)
-        state_store.append_audit(
-            user.username,
-            user.role.value,
-            "INVENTORY_TRANSFER",
-            f"{payload.from_station}->{payload.to_station}",
-            "SUCCESS",
-            f"{payload.quantity}x {payload.sku}",
+    if not payload.mission_id or not payload.approval_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Direct inventory transfer is disabled; route transfers through a mission approval record (mission_id + approval_id).",
         )
-        return result
+    try:
+        return await orchestrator.approve_mission_action(payload.mission_id, payload.approval_id, user)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
@@ -385,7 +384,7 @@ async def run_mission_endpoint(
     user: AuthenticatedUser = Depends(require_permissions(Permission.MISSION_PLAN)),
 ) -> dict[str, Any]:
     try:
-        return await orchestrator.run_mission_workflow(mission_id=mission_id, user=user, auto_approve_legacy=False)
+        return await orchestrator.run_mission_workflow(mission_id=mission_id, user=user)
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ValueError as exc:
@@ -517,6 +516,17 @@ async def create_incident_endpoint(
 
 @router.websocket("/ws/missions/{mission_id}")
 async def websocket_mission_events(websocket: WebSocket, mission_id: str, since_event_id: str | None = None) -> None:
+    user = await _authenticate_websocket(websocket)
+    if not user:
+        await websocket.close(code=1008, reason="Authentication required")
+        return
+    mission = state_store.get_mission(mission_id)
+    if not mission:
+        await websocket.close(code=1008, reason="Mission not found")
+        return
+    if user.role not in (Role.ADMIN, Role.COMMANDER) and mission.get("created_by") != user.username and not user.has_permission(Permission.AUDIT_READ):
+        await websocket.close(code=1008, reason="Forbidden")
+        return
     await websocket.accept()
     queue = broadcaster.subscribe()
     try:
@@ -535,12 +545,34 @@ async def websocket_mission_events(websocket: WebSocket, mission_id: str, since_
         broadcaster.unsubscribe(queue)
 
 
+async def _authenticate_websocket(websocket: WebSocket) -> AuthenticatedUser | None:
+    """Validate bearer token from query param or Authorization header for WebSocket clients."""
+    token = websocket.query_params.get("token")
+    if not token:
+        auth_hdr = websocket.headers.get("authorization", "")
+        if auth_hdr.lower().startswith("bearer "):
+            token = auth_hdr[7:].strip()
+    if not token:
+        return None
+    try:
+        user = verify_access_token(token)
+        if not user.has_permission(Permission.INVENTORY_READ):
+            return None
+        return user
+    except Exception:
+        return None
+
+
 @router.websocket("/ws/events")
 async def websocket_events(websocket: WebSocket) -> None:
+    user = await _authenticate_websocket(websocket)
+    if not user:
+        await websocket.close(code=1008, reason="Authentication required")
+        return
     await websocket.accept()
     queue = broadcaster.subscribe()
     try:
-        await websocket.send_json({"event": "connected", "payload": {"message": "POLARIS live telemetry stream active"}})
+        await websocket.send_json({"event": "connected", "payload": {"message": f"POLARIS live stream active ({user.username})"}})
         while True:
             try:
                 event = await asyncio.wait_for(queue.get(), timeout=25.0)

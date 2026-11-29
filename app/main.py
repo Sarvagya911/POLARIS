@@ -11,6 +11,8 @@ from fastapi.staticfiles import StaticFiles
 from app.api.routes import router
 from app.config import settings
 
+settings.validate_production_secrets()
+
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 app = FastAPI(

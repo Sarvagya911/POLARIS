@@ -935,6 +935,7 @@ async function performLogin(username, password) {
 
   showToast(`Signed in as ${data.full_name}`, "success");
   appendCommsEntry("Security", "Session", `Authenticated as ${data.full_name} [${data.role}]`);
+  connectWebSocket();
   await refreshAllState();
   if (isAdmin) {
     await refreshAdminUsers();
@@ -1808,9 +1809,19 @@ document.querySelectorAll("#sopQuickChips .filter-chip").forEach((chip) => {
 });
 
 // ── WebSocket ─────────────────────────────────────────────────
+let activeWs = null;
 function connectWebSocket() {
+  if (!authToken) {
+    document.getElementById("wsDot").className = "dot";
+    document.getElementById("wsState").textContent = "Sign in";
+    return;
+  }
+  if (activeWs && activeWs.readyState <= 1) {
+    try { activeWs.close(); } catch (_) {}
+  }
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  const ws    = new WebSocket(`${proto}://${location.host}/ws/events`);
+  const ws    = new WebSocket(`${proto}://${location.host}/ws/events?token=${encodeURIComponent(authToken)}`);
+  activeWs    = ws;
 
   ws.onopen = () => {
     document.getElementById("wsDot").className = "dot ok";
