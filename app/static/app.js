@@ -363,13 +363,78 @@ function updateSelectionHud() {
   document.getElementById("mapClickHint").textContent = "Click any base dot to inspect & set Start / Destination";
 }
 
+const STATION_GALLERY = {
+  "STN-BHARATI": [
+    "/static/images/STN-BHARATI-1.jpg",
+    "/static/images/STN-BHARATI-2.jpg",
+    "/static/images/STN-BHARATI-3.jpg",
+  ],
+  "STN-MAITRI": [
+    "/static/images/STN-MAITRI-1.jpg",
+    "/static/images/STN-MAITRI-2.jpg",
+    "/static/images/STN-MAITRI-3.jpg",
+  ],
+  "STN-MCMURDO": [
+    "/static/images/STN-MCMURDO-1.jpg",
+    "/static/images/STN-MCMURDO-2.jpg",
+    "/static/images/STN-MCMURDO-3.jpg",
+  ],
+  "STN-ROTHERA": [
+    "/static/images/STN-ROTHERA-1.jpg",
+    "/static/images/STN-ROTHERA-2.jpg",
+    "/static/images/STN-ROTHERA-3.jpg",
+  ],
+  "STN-DEPOT7":    ["/static/images/STN-DEPOT7.jpg"],
+  "VSL-POLARSTAR": ["/static/images/VSL-POLARSTAR.jpg"],
+};
+
 let activePopupStationId = null;
+let spSlideTimer = null;
+let spSlideIdx = 0;
+
+function stopStationSlideshow() {
+  if (spSlideTimer) {
+    clearInterval(spSlideTimer);
+    spSlideTimer = null;
+  }
+}
+
+function setStationSlide(idx) {
+  const slides = document.querySelectorAll("#spSlides .sp-slide");
+  const dots   = document.querySelectorAll("#spDots .sp-dot");
+  if (!slides.length) return;
+  spSlideIdx = ((idx % slides.length) + slides.length) % slides.length;
+  slides.forEach((img, i) => img.classList.toggle("active", i === spSlideIdx));
+  dots.forEach((d, i) => d.classList.toggle("active", i === spSlideIdx));
+}
+
 function openStationPopup(sid) {
   const st = networkData.stations.find((s) => s.id === sid);
   if (!st) return;
+  stopStationSlideshow();
   activePopupStationId = sid;
-  document.getElementById("spImg").src = `/static/images/${encodeURIComponent(sid)}.jpg`;
-  document.getElementById("spImg").alt = st.name;
+
+  const imgs = STATION_GALLERY[sid] || [`/static/images/${encodeURIComponent(sid)}.jpg`];
+  const slidesWrap = document.getElementById("spSlides");
+  const dotsWrap   = document.getElementById("spDots");
+  slidesWrap.innerHTML = imgs
+    .map((src, i) => `<img class="sp-slide ${i === 0 ? "active" : ""}" src="${src}" alt="${esc(st.name)} photo ${i + 1}" />`)
+    .join("");
+  dotsWrap.innerHTML = imgs.length > 1
+    ? imgs.map((_, i) => `<button type="button" class="sp-dot ${i === 0 ? "active" : ""}" data-idx="${i}" aria-label="Photo ${i + 1}"></button>`).join("")
+    : "";
+  dotsWrap.querySelectorAll(".sp-dot").forEach((dot) => {
+    dot.addEventListener("click", () => {
+      setStationSlide(Number(dot.dataset.idx));
+      stopStationSlideshow();
+      spSlideTimer = setInterval(() => setStationSlide(spSlideIdx + 1), 3500);
+    });
+  });
+  spSlideIdx = 0;
+  if (imgs.length > 1) {
+    spSlideTimer = setInterval(() => setStationSlide(spSlideIdx + 1), 3500);
+  }
+
   document.getElementById("spCode").textContent = sid;
   document.getElementById("spName").textContent = st.name;
   document.getElementById("spRegion").textContent = st.region || "Antarctica";
@@ -386,6 +451,7 @@ function openStationPopup(sid) {
 }
 
 document.getElementById("spClose")?.addEventListener("click", () => {
+  stopStationSlideshow();
   document.getElementById("stationPopup").classList.add("hidden");
 });
 document.getElementById("spSetStart")?.addEventListener("click", () => {
@@ -397,6 +463,7 @@ document.getElementById("spSetStart")?.addEventListener("click", () => {
   document.getElementById("originStation").value = activePopupStationId;
   updateSelectionHud();
   renderPolarMap();
+  stopStationSlideshow();
   document.getElementById("stationPopup").classList.add("hidden");
   showToast(`Start set to ${friendlyName(activePopupStationId)}`, "success", 2000);
 });
@@ -409,6 +476,7 @@ document.getElementById("spSetEnd")?.addEventListener("click", () => {
   document.getElementById("destStation").value = activePopupStationId;
   updateSelectionHud();
   renderPolarMap();
+  stopStationSlideshow();
   document.getElementById("stationPopup").classList.add("hidden");
   showToast(`Destination set to ${friendlyName(activePopupStationId)}`, "success", 2000);
 });
