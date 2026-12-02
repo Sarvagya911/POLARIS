@@ -228,3 +228,40 @@ class TestPhase8SecurityAndReliability(unittest.TestCase):
         self.assertEqual(alts, [])
         sea_route = compute_optimal_route("VSL-POLARSTAR", "STN-MCMURDO", vehicle_mode="icebreaker_sea")
         self.assertEqual(sea_route["waypoints"], ["VSL-POLARSTAR", "STN-MCMURDO"])
+
+    def test_space_weather_fleet_crew_and_audit_csv(self) -> None:
+        swx = self.client.get("/api/space-weather")
+        self.assertEqual(swx.status_code, 200)
+        self.assertIn("kp_index", swx.json())
+        self.assertIn("hf_comms_risk", swx.json())
+
+        fleet = self.client.get("/api/fleet", headers=self.cmd_headers)
+        self.assertEqual(fleet.status_code, 200)
+        self.assertGreaterEqual(len(fleet.json()["fleet"]), 5)
+        unit_id = fleet.json()["fleet"][0]["unit_id"]
+        upd = self.client.patch(
+            f"/api/fleet/{unit_id}/status",
+            headers=self.cmd_headers,
+            json={"status": "MAINTENANCE"},
+        )
+        self.assertEqual(upd.status_code, 200)
+        self.assertEqual(upd.json()["unit"]["status"], "MAINTENANCE")
+        self.client.patch(f"/api/fleet/{unit_id}/status", headers=self.cmd_headers, json={"status": "OPERATIONAL"})
+
+        crew = self.client.get("/api/personnel", headers=self.cmd_headers)
+        self.assertEqual(crew.status_code, 200)
+        pid = crew.json()["personnel"][0]["id"]
+        asn = self.client.patch(
+            f"/api/personnel/{pid}/assign",
+            headers=self.cmd_headers,
+            json={"station_id": "STN-MAITRI"},
+        )
+        self.assertEqual(asn.status_code, 200)
+        self.assertEqual(asn.json()["person"]["station_id"], "STN-MAITRI")
+
+        # Audit CSV export allowed for auditor/commander, denied for logistics
+        self.assertEqual(self.client.get("/api/audit/export.csv", headers=self.log_headers).status_code, 403)
+        csv_res = self.client.get("/api/audit/export.csv", headers=self.aud_headers)
+        self.assertEqual(csv_res.status_code, 200)
+        self.assertIn("text/csv", csv_res.headers.get("content-type", ""))
+        self.assertIn("actor,role,action", csv_res.text)

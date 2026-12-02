@@ -1615,6 +1615,7 @@ async function refreshAllState() {
     });
 
     await loadFilteredMissions(state.expeditions || []);
+    renderFleetAndCrew(state);
 
     window._cachedInventory = state.inventory;
     window._cachedLowStock  = state.low_stock;
@@ -2189,6 +2190,126 @@ document.getElementById("simTransferBtn")?.addEventListener("click", async () =>
   }
 });
 
+// Decluttered Layers popover + Sub-tabs + Fleet & Crew + Audit CSV + Space Weather
+document.getElementById("layersMenuBtn")?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const pop = document.getElementById("layersPopover");
+  if (!pop) return;
+  const open = pop.classList.toggle("hidden") === false;
+  e.currentTarget.setAttribute("aria-expanded", String(open));
+});
+document.addEventListener("click", (e) => {
+  const wrap = document.getElementById("mapLayersWrap");
+  const pop = document.getElementById("layersPopover");
+  if (wrap && pop && !wrap.contains(e.target)) {
+    pop.classList.add("hidden");
+    document.getElementById("layersMenuBtn")?.setAttribute("aria-expanded", "false");
+  }
+});
+
+document.querySelectorAll("#invSubTabs .subtab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#invSubTabs .subtab-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    const target = btn.dataset.subtab;
+    ["supplies", "fleet", "alerts"].forEach((t) => {
+      document.getElementById(`invTab-${t}`)?.classList.toggle("hidden", t !== target);
+    });
+  });
+});
+
+function renderFleetAndCrew(state) {
+  const fleetEl = document.getElementById("fleetGrid");
+  if (fleetEl) {
+    const fleet = state.fleet || [];
+    fleetEl.innerHTML = fleet.length
+      ? fleet.map((u) => {
+          const isOp = u.status === "OPERATIONAL";
+          const nextSt = isOp ? "MAINTENANCE" : "OPERATIONAL";
+          return `
+            <div class="log-entry ${isOp ? "ok" : "danger"}" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <div>
+                <div class="log-meta">${esc(u.unit_id)} · <strong>${esc(u.status)}</strong> · ${esc(friendlyName(u.station_id))}</div>
+                <div><strong>${esc(u.name)}</strong> · Fuel ${u.fuel_pct}% · Max ${u.payload_kg} kg</div>
+              </div>
+              <button type="button" class="btn btn-sm fleet-toggle-btn" data-id="${esc(u.unit_id)}" data-next="${nextSt}">
+                Set ${nextSt === "OPERATIONAL" ? "Operational" : "Maintenance"}
+              </button>
+            </div>`;
+        }).join("")
+      : `<div class="empty-state"><p>No fleet units registered.</p></div>`;
+    fleetEl.querySelectorAll(".fleet-toggle-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await apiFetch(`/api/fleet/${encodeURIComponent(btn.dataset.id)}/status`, {
+            method: "PATCH",
+            body: JSON.stringify({ status: btn.dataset.next }),
+          });
+          showToast(`${btn.dataset.id} → ${btn.dataset.next}`, "success");
+          await refreshAllState();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    });
+  }
+
+  const crewEl = document.getElementById("crewGrid");
+  if (crewEl) {
+    const crew = state.personnel || [];
+    const stations = state.stations || [];
+    crewEl.innerHTML = crew.length
+      ? crew.map((p) => `
+          <div class="log-entry ok" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <div>
+              <div class="log-meta">${esc(p.id)} · ${esc(p.role)} · ${esc(p.status)}</div>
+              <div><strong>${esc(p.name)}</strong></div>
+            </div>
+            <select class="crew-station-sel" data-id="${esc(p.id)}" aria-label="Assign station" style="padding:4px 8px;font-size:12px">
+              ${stations.map((s) => `<option value="${esc(s.id)}" ${s.id === p.station_id ? "selected" : ""}>${esc(friendlyName(s.id))}</option>`).join("")}
+            </select>
+          </div>`).join("")
+      : `<div class="empty-state"><p>No crew records found.</p></div>`;
+    crewEl.querySelectorAll(".crew-station-sel").forEach((sel) => {
+      sel.addEventListener("change", async () => {
+        try {
+          await apiFetch(`/api/personnel/${encodeURIComponent(sel.dataset.id)}/assign`, {
+            method: "PATCH",
+            body: JSON.stringify({ station_id: sel.value }),
+          });
+          showToast(`Assigned ${sel.dataset.id} to ${friendlyName(sel.value)}`, "success");
+          await refreshAllState();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    });
+  }
+}
+
+document.getElementById("exportAuditCsvBtn")?.addEventListener("click", async () => {
+  if (!authToken) {
+    showToast("Sign in as Auditor/Admin/Commander to export CSV", "error");
+    return;
+  }
+  try {
+    const res = await fetch("/api/audit/export.csv", {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (!res.ok) throw new Error(`Export denied (${res.status})`);
+    const csvText = await res.text();
+    const blob = new Blob([csvText], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "polaris-audit-log.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+});
+
 // ── Bootstrap ─────────────────────────────────────────────────
 async function bootstrap() {
   try {
@@ -2221,12 +2342,21 @@ async function bootstrap() {
   initAuroraCanvas();
   connectWebSocket();
 
-  // Background live weather auto-scan for all 6 stations on load
+  // Background live weather + NOAA space weather auto-scan on load
   apiFetch("/api/weather/all")
     .then((wx) => {
       if (wx && wx.weather) {
         window._stationWeather = { ...(window._stationWeather || {}), ...wx.weather };
         renderPolarMap();
+      }
+    })
+    .catch(() => {});
+
+  apiFetch("/api/space-weather")
+    .then((swx) => {
+      const el = document.getElementById("hudSpaceWx");
+      if (el && swx) {
+        el.textContent = `Kp ${swx.kp_index} · ${swx.geomagnetic_scale} (${swx.source_type})`;
       }
     })
     .catch(() => {});

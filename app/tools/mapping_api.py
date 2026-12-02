@@ -280,7 +280,7 @@ async def fetch_polar_weather(station_id: str) -> dict[str, Any]:
         observed_at = datetime.now(timezone.utc).isoformat()
         url = (
             f"https://api.open-meteo.com/v1/forecast?"
-            f"latitude={stn['lat']}&longitude={stn['lon']}&current=temperature_2m,wind_speed_10m"
+            f"latitude={stn['lat']}&longitude={stn['lon']}&current=temperature_2m,wind_speed_10m,cloud_cover"
         )
         try:
             if os.getenv("POLARIS_OFFLINE_WEATHER", "0") == "1":
@@ -291,11 +291,13 @@ async def fetch_polar_weather(station_id: str) -> dict[str, Any]:
                 cur = resp.json().get("current", {})
                 temp = float(cur.get("temperature_2m", -18.5))
                 wind = float(cur.get("wind_speed_10m", 24.0))
+                cloud_cover = int(float(cur.get("cloud_cover", 40)))
                 source = "open-meteo-live"
                 source_type = DataSourceType.LIVE.value
         except Exception:
             temp = -26.4 if "DEPOT" in station_id else -14.8
             wind = 48.0 if "DEPOT" in station_id else 22.5
+            cloud_cover = 95 if "DEPOT" in station_id else 35
             source = "simulated-polar-telemetry"
             source_type = DataSourceType.FALLBACK.value
 
@@ -305,11 +307,55 @@ async def fetch_polar_weather(station_id: str) -> dict[str, Any]:
         "station_id": station_id,
         "temperature_c": temp,
         "wind_kmh": wind,
+        "cloud_cover_pct": cloud_cover,
         "flight_condition": severity,
         "source": source,
         "source_type": source_type,
         "observed_at": observed_at,
         "units": {"temperature": "°C", "wind": "km/h"},
+    }
+
+
+async def fetch_space_weather() -> dict[str, Any]:
+    """Fetch live geomagnetic Kp-index from NOAA SWPC for polar HF/satellite comms & aurora status."""
+    with Timer() as timer:
+        observed_at = datetime.now(timezone.utc).isoformat()
+        url = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json"
+        try:
+            if os.getenv("POLARIS_OFFLINE_WEATHER", "0") == "1":
+                raise RuntimeError("Offline weather mode enabled")
+            async with httpx.AsyncClient(timeout=httpx.Timeout(2.0, connect=1.2)) as client:
+                resp = await asyncio.wait_for(client.get(url), timeout=2.0)
+                resp.raise_for_status()
+                rows = resp.json()
+                if not isinstance(rows, list) or len(rows) < 2:
+                    raise ValueError("Incomplete NOAA SWPC Kp response")
+                latest = rows[-1]
+                kp = float(latest[1])
+                source = "noaa-swpc-live"
+                source_type = DataSourceType.LIVE.value
+        except Exception:
+            kp = 3.3
+            source = "simulated-space-weather-fallback"
+            source_type = DataSourceType.FALLBACK.value
+
+        g_scale = "G0 (Quiet)"
+        comms_risk = "LOW"
+        if kp >= 7.0:
+            g_scale = "G3+ (Strong Storm)"
+            comms_risk = "HIGH"
+        elif kp >= 5.0:
+            g_scale = "G1-G2 (Minor/Moderate Storm)"
+            comms_risk = "MODERATE"
+    telemetry.record_tool("fetch_space_weather", timer.elapsed_ms)
+    return {
+        "kp_index": round(kp, 2),
+        "geomagnetic_scale": g_scale,
+        "hf_comms_risk": comms_risk,
+        "aurora_activity": "HIGH" if kp >= 5.0 else ("MODERATE" if kp >= 3.0 else "LOW"),
+        "source": source,
+        "source_type": source_type,
+        "observed_at": observed_at,
     }
 
 

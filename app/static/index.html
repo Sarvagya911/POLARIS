@@ -213,13 +213,16 @@
           <button type="button" class="map-ctrl-btn" id="mapZoomReset" title="Reset view">⌖</button>
         </div>
 
-        <!-- Phase 4: Togglable Map Layers -->
-        <div class="map-layers-bar" id="mapLayersBar" aria-label="Map layers">
-          <label class="layer-pill"><input type="checkbox" id="layerStations" checked />Stations</label>
-          <label class="layer-pill"><input type="checkbox" id="layerRoutes" checked />Routes</label>
-          <label class="layer-pill"><input type="checkbox" id="layerWeather" checked />Weather</label>
-          <label class="layer-pill"><input type="checkbox" id="layerIncidents" checked />Alerts</label>
-          <label class="layer-pill"><input type="checkbox" id="layerShortages" checked />Shortages</label>
+        <!-- Phase 4 / Decluttered: Compact Map Layers Menu -->
+        <div class="map-layers-wrap" id="mapLayersWrap">
+          <button type="button" class="map-layers-btn" id="layersMenuBtn" aria-expanded="false">Layers ▾</button>
+          <div class="map-layers-popover hidden" id="layersPopover" aria-label="Map layers">
+            <label class="layer-pill"><input type="checkbox" id="layerStations" checked />Stations</label>
+            <label class="layer-pill"><input type="checkbox" id="layerRoutes" checked />Routes</label>
+            <label class="layer-pill"><input type="checkbox" id="layerWeather" checked />Weather</label>
+            <label class="layer-pill"><input type="checkbox" id="layerIncidents" checked />Alerts</label>
+            <label class="layer-pill"><input type="checkbox" id="layerShortages" checked />Shortages</label>
+          </div>
         </div>
 
         <!-- Compass rose -->
@@ -246,6 +249,10 @@
           <div class="hud-row">
             <span class="lbl">Weather</span>
             <span class="mono" id="hudWeather">—</span>
+          </div>
+          <div class="hud-row">
+            <span class="lbl">Space WX</span>
+            <span class="mono" id="hudSpaceWx">—</span>
           </div>
           <button type="button" id="reopenBriefingBtn" class="hud-briefing-btn hidden">View mission plan</button>
         </div>
@@ -583,8 +590,15 @@
       </div>
     </div>
 
-    <!-- ========= VIEW 2: INVENTORY ========= -->
+    <!-- ========= VIEW 2: INVENTORY, FLEET & ALERTS ========= -->
     <section id="view-inventory" class="view">
+      <div class="subtab-bar" id="invSubTabs">
+        <button type="button" class="subtab-btn active" data-subtab="supplies">Supplies &amp; Stock</button>
+        <button type="button" class="subtab-btn" data-subtab="fleet">Fleet &amp; Crew</button>
+        <button type="button" class="subtab-btn" data-subtab="alerts">Alerts &amp; Past Trips</button>
+      </div>
+
+      <div id="invTab-supplies" class="subtab-pane">
       <div class="surface">
         <div class="surface-head">
           <div>
@@ -629,7 +643,40 @@
           </div>
         </div>
       </div>
+      </div><!-- /invTab-supplies -->
 
+      <div id="invTab-fleet" class="subtab-pane hidden">
+        <div class="two-col">
+          <div class="surface">
+            <div class="surface-head">
+              <div>
+                <h2>Polar Fleet Readiness</h2>
+                <span class="meta">Vehicles, aircraft &amp; vessels stored in SQLite</span>
+              </div>
+            </div>
+            <div class="surface-body">
+              <div id="fleetGrid" class="log-list">
+                <div class="empty-state"><p>Sign in to view fleet readiness.</p></div>
+              </div>
+            </div>
+          </div>
+          <div class="surface">
+            <div class="surface-head">
+              <div>
+                <h2>Station Crew Roster</h2>
+                <span class="meta">Reassign medics, pilots &amp; engineers across bases</span>
+              </div>
+            </div>
+            <div class="surface-body">
+              <div id="crewGrid" class="log-list">
+                <div class="empty-state"><p>Sign in to view crew assignments.</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="invTab-alerts" class="subtab-pane hidden">
       <div class="two-col">
         <div class="surface">
           <div class="surface-head">
@@ -673,6 +720,7 @@
           </div>
         </div>
       </div>
+      </div><!-- /invTab-alerts -->
     </section>
 
     <!-- ========= VIEW 3: COMMS & SOPs ========= -->
@@ -745,11 +793,14 @@
         <div class="surface">
           <div class="surface-head">
             <h2>Security &amp; permission log</h2>
-            <div class="inv-filters" id="auditFilterChips">
-              <button type="button" class="filter-chip active" data-outcome="">All</button>
-              <button type="button" class="filter-chip" data-outcome="ALLOWED">Allowed</button>
-              <button type="button" class="filter-chip" data-outcome="BLOCKED">Blocked</button>
-              <button type="button" class="filter-chip" data-outcome="DENIED">Denied</button>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <div class="inv-filters" id="auditFilterChips">
+                <button type="button" class="filter-chip active" data-outcome="">All</button>
+                <button type="button" class="filter-chip" data-outcome="ALLOWED">Allowed</button>
+                <button type="button" class="filter-chip" data-outcome="BLOCKED">Blocked</button>
+                <button type="button" class="filter-chip" data-outcome="DENIED">Denied</button>
+              </div>
+              <button type="button" id="exportAuditCsvBtn" class="btn btn-sm">Export CSV</button>
             </div>
           </div>
           <div class="surface-body">

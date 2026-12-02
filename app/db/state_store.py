@@ -178,8 +178,31 @@ class ExpeditionStateStore:
                     created_by TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS fleet (
+                    unit_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    vehicle_mode TEXT NOT NULL,
+                    station_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    fuel_pct INTEGER NOT NULL DEFAULT 100,
+                    payload_kg INTEGER NOT NULL DEFAULT 1000,
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
+            if conn.execute("SELECT COUNT(*) FROM fleet").fetchone()[0] == 0:
+                now_f = datetime.now(timezone.utc).isoformat()
+                conn.executemany(
+                    "INSERT INTO fleet (unit_id, name, vehicle_mode, station_id, status, fuel_pct, payload_kg, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        ("FLT-SNOWCAT-01", "Hagglunds Snowcat Alpha", "overland_tracked", "STN-BHARATI", "OPERATIONAL", 92, 1800, now_f),
+                        ("FLT-HELO-SKUA", "Bell-412 Polar Helicopter", "air_helicopter", "VSL-POLARSTAR", "OPERATIONAL", 88, 1200, now_f),
+                        ("FLT-OTTER-02", "DHC-6 Twin Otter Ski-Plane", "fixed_wing", "STN-MAITRI", "OPERATIONAL", 85, 1900, now_f),
+                        ("FLT-C130-HEAVY", "LC-130H Hercules Skibird", "heavy_airlift", "STN-MCMURDO", "OPERATIONAL", 95, 18000, now_f),
+                        ("FLT-POLARSTAR", "R/V Polar Star Icebreaker", "icebreaker_sea", "VSL-POLARSTAR", "OPERATIONAL", 90, 450000, now_f),
+                    ],
+                )
             cols = {r[1] for r in conn.execute("PRAGMA table_info(inventory)").fetchall()}
             if "expiry_date" not in cols:
                 conn.execute("ALTER TABLE inventory ADD COLUMN expiry_date TEXT DEFAULT ''")
@@ -388,6 +411,56 @@ class ExpeditionStateStore:
         with self._connect() as conn:
             rows = conn.execute("SELECT * FROM personnel ORDER BY id").fetchall()
             return [dict(r) for r in rows]
+
+    def assign_personnel(self, person_id: str, station_id: str, status: str | None = None) -> dict[str, Any]:
+        with self._connect() as conn:
+            stn = conn.execute("SELECT id FROM stations WHERE id = ?", (station_id,)).fetchone()
+            if not stn:
+                raise ValueError(f"Unknown station: {station_id}")
+            row = conn.execute("SELECT * FROM personnel WHERE id = ?", (person_id,)).fetchone()
+            if not row:
+                raise ValueError(f"Personnel {person_id} not found")
+            new_status = (status or row["status"]).upper()
+            conn.execute(
+                "UPDATE personnel SET station_id = ?, status = ? WHERE id = ?",
+                (station_id, new_status, person_id),
+            )
+            return dict(conn.execute("SELECT * FROM personnel WHERE id = ?", (person_id,)).fetchone())
+
+    def get_fleet(self, station_id: str | None = None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            if station_id:
+                rows = conn.execute("SELECT * FROM fleet WHERE station_id = ? ORDER BY unit_id", (station_id,)).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM fleet ORDER BY unit_id").fetchall()
+            return [dict(r) for r in rows]
+
+    def update_fleet_status(
+        self,
+        unit_id: str,
+        status: str,
+        station_id: str | None = None,
+        fuel_pct: int | None = None,
+    ) -> dict[str, Any]:
+        valid = {"OPERATIONAL", "EN_ROUTE", "MAINTENANCE", "GROUNDED"}
+        clean_status = status.strip().upper()
+        if clean_status not in valid:
+            raise ValueError(f"Invalid fleet status '{status}'. Must be one of {sorted(valid)}.")
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM fleet WHERE unit_id = ?", (unit_id,)).fetchone()
+            if not row:
+                raise ValueError(f"Fleet unit {unit_id} not found")
+            new_stn = station_id or row["station_id"]
+            if station_id:
+                if not conn.execute("SELECT id FROM stations WHERE id = ?", (station_id,)).fetchone():
+                    raise ValueError(f"Unknown station: {station_id}")
+            new_fuel = max(0, min(100, int(fuel_pct if fuel_pct is not None else row["fuel_pct"])))
+            conn.execute(
+                "UPDATE fleet SET status = ?, station_id = ?, fuel_pct = ?, updated_at = ? WHERE unit_id = ?",
+                (clean_status, new_stn, new_fuel, now, unit_id),
+            )
+            return dict(conn.execute("SELECT * FROM fleet WHERE unit_id = ?", (unit_id,)).fetchone())
 
     def record_expedition(
         self,

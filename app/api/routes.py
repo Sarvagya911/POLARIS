@@ -11,19 +11,21 @@ import string
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 
 from app.agents.llm_client import llm_client
 from app.agents.orchestrator import broadcaster, orchestrator
 from app.api.schemas import (
     ApprovalDecisionRequest,
     CreateUserRequest,
+    FleetStatusRequest,
     GenerateUserRequest,
     IncidentCreateRequest,
     IncidentStatusRequest,
     LoginRequest,
     LoginResponse,
     MissionRequest,
+    PersonnelAssignRequest,
     SimulateTransferRequest,
     TransferRequest,
 )
@@ -45,7 +47,7 @@ from app.db.state_store import state_store
 from app.rag.retriever import rag_retriever
 from app.tools.emergency_tools import triage_and_log_emergency
 from app.tools.inventory_tools import execute_stock_transfer, forecast_inventory_shortages
-from app.tools.mapping_api import POLAR_CORRIDORS, VEHICLE_PROFILES, fetch_polar_weather, get_forecast
+from app.tools.mapping_api import POLAR_CORRIDORS, VEHICLE_PROFILES, fetch_polar_weather, fetch_space_weather, get_forecast
 
 router = APIRouter()
 
@@ -172,6 +174,7 @@ async def get_shared_state(
         "inventory": state_store.get_inventory(),
         "low_stock": state_store.get_inventory(low_stock_only=True),
         "personnel": state_store.get_personnel(),
+        "fleet": state_store.get_fleet(),
         "expeditions": state_store.get_expeditions(),
         "incidents": state_store.get_incidents(),
         "registered_tools": orchestrator.kernel.list_tools(),
@@ -609,6 +612,84 @@ async def list_inventory_endpoint(
         "inventory": state_store.get_inventory(station_id=station_id, low_stock_only=low_stock_only),
         "shortage_forecast": forecast_inventory_shortages(station_id=station_id, horizon_days=14),
     }
+
+
+@router.get("/api/space-weather")
+async def get_space_weather_endpoint() -> dict[str, Any]:
+    """Fetch live NOAA SWPC Kp-index & HF/satellite communications advisory."""
+    return await fetch_space_weather()
+
+
+@router.get("/api/fleet")
+async def list_fleet_endpoint(
+    station_id: str | None = None,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_READ)),
+) -> dict[str, Any]:
+    return {"fleet": state_store.get_fleet(station_id=station_id)}
+
+
+@router.patch("/api/fleet/{unit_id}/status")
+async def update_fleet_status_endpoint(
+    unit_id: str,
+    payload: FleetStatusRequest,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_WRITE)),
+) -> dict[str, Any]:
+    try:
+        updated = state_store.update_fleet_status(
+            unit_id=unit_id,
+            status=payload.status,
+            station_id=payload.station_id,
+            fuel_pct=payload.fuel_pct,
+        )
+        state_store.append_audit(
+            user.username, user.role.value, "FLEET_UPDATED", unit_id, updated["status"], f"station={updated['station_id']}"
+        )
+        return {"unit": updated}
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.get("/api/personnel")
+async def list_personnel_endpoint(
+    user: AuthenticatedUser = Depends(require_permissions(Permission.INVENTORY_READ)),
+) -> dict[str, Any]:
+    return {"personnel": state_store.get_personnel()}
+
+
+@router.patch("/api/personnel/{person_id}/assign")
+async def assign_personnel_endpoint(
+    person_id: str,
+    payload: PersonnelAssignRequest,
+    user: AuthenticatedUser = Depends(require_permissions(Permission.MISSION_PLAN)),
+) -> dict[str, Any]:
+    try:
+        updated = state_store.assign_personnel(person_id, payload.station_id, payload.status)
+        state_store.append_audit(
+            user.username, user.role.value, "CREW_ASSIGNED", person_id, updated["station_id"], updated["status"]
+        )
+        return {"person": updated}
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.get("/api/audit/export.csv")
+async def export_audit_csv(
+    user: AuthenticatedUser = Depends(require_permissions(Permission.AUDIT_READ)),
+) -> PlainTextResponse:
+    import csv
+    import io
+
+    rows = state_store.get_audit_logs(limit=250)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["id", "timestamp", "actor", "role", "action", "target", "outcome", "details"])
+    for r in rows:
+        writer.writerow([r.get("id"), r.get("timestamp"), r.get("actor"), r.get("role"), r.get("action"), r.get("target"), r.get("outcome"), r.get("details")])
+    return PlainTextResponse(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="polaris-audit-log.csv"'},
+    )
 
 
 @router.get("/api/weather/{station_id}")

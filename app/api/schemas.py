@@ -76,3 +76,14 @@ class CreateUserRequest(BaseModel):
     password: str = Field(..., min_length=6, max_length=128)
     role: str = Field(default="logistics_officer")
     full_name: str | None = Field(default=None, max_length=80)
+
+
+class FleetStatusRequest(BaseModel):
+    status: str
+    station_id: str | None = None
+    fuel_pct: int | None = Field(default=None, ge=0, le=100)
+
+
+class PersonnelAssignRequest(BaseModel):
+    station_id: str
+    status: str | None = None
